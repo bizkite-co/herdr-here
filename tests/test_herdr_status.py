@@ -1,10 +1,16 @@
 import os
 import subprocess
+import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 
 SCRIPT = Path(__file__).parents[1] / "src" / "herdr_here" / "share" / "herdr-here"
+sys.path.insert(0, str(SCRIPT.parents[2]))
+
+from herdr_here.install import install_scripts
 
 
 class HerdrStatusTests(unittest.TestCase):
@@ -38,6 +44,23 @@ class HerdrStatusTests(unittest.TestCase):
         result = self.run_status(attached=True, flag="-s")
         self.assertEqual(result.returncode, 0)
         self.assertEqual(result.stdout, "herdr-here: attached\n")
+
+    def test_installer_copies_status_launcher(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            with patch("herdr_here.install.shutil.which", return_value=None):
+                scripts = install_scripts(Path(temp_dir), dry_run=False)
+            self.assertTrue(scripts["has"].is_file())
+            env = os.environ.copy()
+            env["HERDR_ENV"] = "1"
+            result = subprocess.run(
+                ["bash", str(scripts["herdr-here"]), "-s"],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0)
+            self.assertEqual(result.stdout, "herdr-here: attached\n")
 
 
 if __name__ == "__main__":
