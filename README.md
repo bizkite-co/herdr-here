@@ -12,7 +12,7 @@ From Debian, Ubuntu, or another WSL distro, after this package is on PyPI:
 uv tool install herdr-here
 ```
 
-That puts `herdr-here`, `herdr-dash`, and `herdr-here-install` on `PATH`. `uv` installs those commands and does not run them, so it cannot see your Windows user or edit Windows Terminal by itself. The first `herdr-here` runs `herdr-here-install`, writes the profiles, and then attaches. Run `herdr-here-install` on its own when you want the profiles before you attach.
+That puts `herdr-here`, `herdr-dash`, `has`, and `herdr-here-install` on `PATH`. `uv` installs those commands and does not run them, so it cannot see your Windows user or edit Windows Terminal by itself. The first `herdr-here` runs `herdr-here-install`, writes the profiles, and then attaches. Run `herdr-here-install` on its own when you want the profiles before you attach.
 
 Until the package is published, install this checkout:
 
@@ -42,6 +42,20 @@ Re-running the installer updates the same two profiles. Their ids stay `{c4e8a1f
 Open the `<Distro> Herdr` profile, or split a pane. That pane is a normal shell in the directory it was split from. It does not start Herdr.
 
 Run `herdr-here` in a pane when that pane is an agent chat. Yazi, LazyGit, and ordinary commands stay ordinary shells. A split of a Herdr pane is another shell in that directory, not another attach to the workspace.
+
+Run `herdr-here --status` or `herdr-here -s` to check whether the current shell is attached. It prints `herdr-here: attached` and exits successfully inside a Herdr pane; it prints `herdr-here: not attached` and exits with status 1 in a plain shell.
+
+`has` starts the agent inside that one session, then attaches. The name follows `herdr agent start`.
+
+```bash
+has grok -c
+has codex
+has agy
+```
+
+Arguments after the agent name are passed through. A directory keeps one Herdr session. If that session is already attached in another pane, `has` and `herdr-here` stop instead of opening a second one. If that session is already in a different agent, `has` stops and leaves it alone. If it is already in the same agent, `has` attaches and does not start a second copy. A shell that is still drawing its prompt is waited on. If it never becomes a free shell, `has` attaches the session and does not type the agent command into it.
+
+`has` keeps a local run history in `${XDG_STATE_HOME:-~/.local/state}/herdr-here/agents.jsonl`. `has recent` reruns the last recorded agent and its arguments for the current directory. Direct agent runs record their stop time when they exit. For agents started in another Herdr pane, the next `has` invocation records when it first notices that Herdr no longer lists the agent.
 
 From a pane that is already attached, `herdr-here` in another directory moves that pane to the workspace for the new directory.
 
@@ -77,6 +91,7 @@ PyPI still needs a trusted publisher for this GitHub repository: project `herdr-
 | Path | Role |
 |---|---|
 | `src/herdr_here/share/herdr-here` | Create or resume the workspace and direct-attach |
+| `src/herdr_here/share/has` | Start one agent inside that session, then attach |
 | `src/herdr_here/share/herdr-dash` | Open the dashboard in the matching Terminal build |
 | `src/herdr_here/share/yazi-keymap.toml` | Optional `g r` keymap |
 | `src/herdr_here/install.py` | Detect this machine and write the Terminal profiles |

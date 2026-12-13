@@ -194,7 +194,7 @@ def install_scripts(bin_dir: Path, dry_run: bool) -> dict[str, Path]:
     """
     bin_dir.mkdir(parents=True, exist_ok=True)
     paths: dict[str, Path] = {}
-    for name in ("herdr-here", "herdr-dash"):
+    for name in ("herdr-here", "herdr-dash", "has"):
         src = SHARE / name
         dest = bin_dir / name
         if dest.is_symlink():
@@ -296,6 +296,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if not SHARE.joinpath("herdr-here").is_file():
         raise SystemExit(f"install: missing {SHARE / 'herdr-here'}")
+    if not SHARE.joinpath("has").is_file():
+        raise SystemExit(f"install: missing {SHARE / 'has'}")
 
     linux_user = os.environ.get("USER") or os.getlogin()
     linux_home = Path.home()

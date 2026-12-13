@@ -319,8 +319,16 @@ def run_tui(stdscr: curses.window) -> None:
     curses.init_pair(4, curses.COLOR_RED, -1)
     # 5: Dim / White (labels, paths, frame)
     curses.init_pair(5, curses.COLOR_WHITE, -1)
-    # 6: Selection highlight (Cyan background)
-    curses.init_pair(6, curses.COLOR_BLACK, curses.COLOR_CYAN)
+    # 6: Selected row. A solid #5F5F00 reads as a strong gold bar. Half of
+    # that is #2F2F00, about a 20% yellow wash on black. Bright white stays
+    # readable. Bold is omitted because it turns black into grey.
+    if curses.has_colors() and curses.COLORS >= 256 and curses.can_change_color():
+        curses.init_color(58, 188, 188, 0)
+        curses.init_pair(6, 15, 58)
+    elif curses.has_colors() and curses.COLORS >= 256:
+        curses.init_pair(6, 15, 58)
+    else:
+        curses.init_pair(6, curses.COLOR_BLACK, curses.COLOR_YELLOW)
 
     herdr_bin = find_herdr()
     if not herdr_bin:
@@ -532,10 +540,11 @@ def run_tui(stdscr: curses.window) -> None:
                     break
                 slice_len = min(len(text), max_x - x)
                 t_slice = text[:slice_len]
-                # If header is selected, retain highlight styling
+                # Selected header keeps the row color. Bold would remap black
+                # to bright grey on the 16-color fallback.
                 draw_attr = attr
                 if ltype == "header" and is_sel:
-                    draw_attr = curses.color_pair(6) | curses.A_BOLD
+                    draw_attr = curses.color_pair(6)
 
                 try:
                     stdscr.addstr(y, x, t_slice, draw_attr)

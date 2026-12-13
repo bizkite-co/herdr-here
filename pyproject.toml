@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "herdr-here"
-version = "0.1.1"
+version = "0.1.2"
 description = "Windows Terminal profiles that direct-attach to one Herdr workspace per directory"
 readme = "README.md"
 license = "MIT"
@@ -28,6 +28,7 @@ package-dir = {"" = "src"}
 script-files = [
   "src/herdr_here/share/herdr-here",
   "src/herdr_here/share/herdr-dash",
+  "src/herdr_here/share/has",
 ]
 
 [tool.setuptools.packages.find]

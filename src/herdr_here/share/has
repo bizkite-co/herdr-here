@@ -1,0 +1,325 @@
+#!/usr/bin/env bash
+# Start an agent inside the one Herdr session for this directory, then attach.
+# has grok -c
+# has codex
+# has agy
+set -euo pipefail
+
+kinds=(
+  pi claude codex gemini cursor devin agy cline omp mastracode opencode
+  copilot kimi kiro droid amp grok hermes kilo qodercli qwen letta maki muse
+)
+
+registry=${XDG_STATE_HOME:-$HOME/.local/state}/herdr-here/agents.jsonl
+
+record_start() {
+  local run_id mode=$1
+  shift
+  run_id=$(python3 -c 'import uuid; print(uuid.uuid4().hex)')
+  HERDR_REGISTRY=$registry HERDR_RUN_ID=$run_id HERDR_CWD=$(pwd -P) \
+    HERDR_KIND=$kind HERDR_NAME=${agent_name:-$kind} HERDR_MODE=$mode python3 - "$@" <<'PY'
+import json, os, sys, time
+from pathlib import Path
+path = Path(os.environ["HERDR_REGISTRY"])
+path.parent.mkdir(parents=True, exist_ok=True)
+row = {"event": "start", "id": os.environ["HERDR_RUN_ID"],
+       "started_at": time.time(), "cwd": os.environ["HERDR_CWD"],
+       "kind": os.environ["HERDR_KIND"], "name": os.environ["HERDR_NAME"],
+       "mode": os.environ["HERDR_MODE"], "args": sys.argv[1:]}
+with path.open("a", encoding="utf-8") as f:
+    f.write(json.dumps(row, ensure_ascii=False) + "\n")
+print(row["id"])
+PY
+}
+
+record_stop() {
+  HERDR_REGISTRY=$registry HERDR_RUN_ID=$1 HERDR_STATUS=$2 python3 - <<'PY'
+import json, os, time
+from pathlib import Path
+path = Path(os.environ["HERDR_REGISTRY"])
+row = {"event": "stop", "id": os.environ["HERDR_RUN_ID"],
+       "stopped_at": time.time(), "status": int(os.environ["HERDR_STATUS"])}
+with path.open("a", encoding="utf-8") as f:
+    f.write(json.dumps(row) + "\n")
+PY
+}
+
+reconcile_registry() {
+  HERDR_REGISTRY=$registry python3 - <<'PY'
+import json, os, sys, time
+from pathlib import Path
+path = Path(os.environ["HERDR_REGISTRY"])
+text = sys.stdin.read()
+start = text.find("{")
+try:
+    data = json.loads(text[start:]) if start >= 0 else {}
+    agents = data.get("result", {}).get("agents")
+    if not isinstance(agents, list): sys.exit(0)
+    live = {a.get("name") for a in agents
+            if isinstance(a, dict) and a.get("name")}
+except (ValueError, AttributeError):
+    sys.exit(0)
+if not path.is_file(): sys.exit(0)
+events = []
+for line in path.read_text(encoding="utf-8").splitlines():
+    try: events.append(json.loads(line))
+    except ValueError: pass
+starts = {e.get("id"): e for e in events if e.get("event") == "start"}
+stopped = {e.get("id") for e in events if e.get("event") == "stop"}
+ended = [i for i, e in starts.items()
+         if i not in stopped and e.get("mode") == "managed" and e.get("name") not in live]
+if ended:
+    with path.open("a", encoding="utf-8") as f:
+        for run_id in ended:
+            f.write(json.dumps({"event": "stop", "id": run_id,
+                                "stopped_at": time.time(), "observed": True}) + "\n")
+PY
+}
+
+usage() {
+  printf 'usage: has <agent> [agent arguments...]\n' >&2
+  printf '       has recent\n' >&2
+  printf 'agents: %s\n' "${kinds[*]}" >&2
+}
+
+if [[ $# -gt 0 && "$1" == "recent" ]]; then
+  if [[ $# -gt 1 ]]; then
+    printf 'usage: has recent\n' >&2
+    exit 2
+  fi
+  mapfile -d '' -t recent < <(HERDR_REGISTRY=$registry HERDR_CWD=$(pwd -P) python3 - <<'PY'
+import json, os, sys
+from pathlib import Path
+path = Path(os.environ["HERDR_REGISTRY"])
+if not path.is_file(): sys.exit(0)
+rows = []
+for line in path.read_text(encoding="utf-8").splitlines():
+    try: rows.append(json.loads(line))
+    except ValueError: pass
+for row in reversed(rows):
+    if row.get("event") == "start" and row.get("cwd") == os.environ["HERDR_CWD"]:
+        sys.stdout.buffer.write(row.get("kind", "").encode() + b"\0")
+        for arg in row.get("args", []):
+            sys.stdout.buffer.write(str(arg).encode() + b"\0")
+        break
+PY
+  )
+  if [[ ${#recent[@]} -eq 0 || -z "${recent[0]}" ]]; then
+    printf 'has: no recorded agent for %s\n' "$(pwd -P)" >&2
+    exit 1
+  fi
+  kind=${recent[0]}
+  set -- "${recent[@]:1}"
+elif [[ $# -lt 1 || "$1" == "-h" || "$1" == "--help" ]]; then
+  usage
+  exit 2
+else
+  kind=$1
+  shift
+fi
+known=0
+for name in "${kinds[@]}"; do
+  if [[ "$name" == "$kind" ]]; then
+    known=1
+    break
+  fi
+done
+if [[ "$known" != 1 ]]; then
+  printf 'has: unknown agent %s\n' "$kind" >&2
+  usage
+  exit 2
+fi
+
+# Already inside the attached shell. Run the real binary here.
+if [[ "${HERDR_ENV:-}" == "1" ]]; then
+  run_id=$(record_start direct "$@")
+  set +e
+  command "$kind" "$@"
+  status=$?
+  set -e
+  record_stop "$run_id" "$status"
+  exit "$status"
+fi
+
+script=$(readlink -f "${BASH_SOURCE[0]}")
+lib=$(dirname -- "$script")/herdr-here
+if [[ ! -f "$lib" ]]; then
+  printf 'has: missing %s\n' "$lib" >&2
+  exit 1
+fi
+
+export HERDR_HERE_LIBRARY=1
+export HERDR_HERE_NAME=has
+export HERDR_HERE_DIR=$PWD
+# shellcheck disable=SC1090
+source "$lib"
+
+exec 8>"$lock_root/create.lock"
+flock 8
+
+if ! choose_terminal; then
+  exit 1
+fi
+
+pane_id=$("$HERDR" pane list | HERDR_TERMINAL="$terminal_id" python3 -c '
+import json, os, sys
+term = os.environ["HERDR_TERMINAL"]
+text = sys.stdin.read()
+start = text.find("{")
+if start < 0:
+    sys.exit(1)
+for pane in json.loads(text[start:]).get("result", {}).get("panes", []):
+    if pane.get("terminal_id") == term and pane.get("pane_id"):
+        sys.stdout.write(pane["pane_id"])
+        break
+')
+if [[ -z "$pane_id" ]]; then
+  printf 'has: no pane for %s\n' "$terminal_id" >&2
+  exit 1
+fi
+
+agents_raw=$("$HERDR" agent list)
+reconcile_registry <<<"$agents_raw"
+existing=$(HERDR_PANE="$pane_id" python3 -c '
+import json, os, sys
+pane_id = os.environ["HERDR_PANE"]
+text = sys.stdin.read()
+start = text.find("{")
+if start < 0:
+    sys.exit(0)
+for agent in json.loads(text[start:]).get("result", {}).get("agents", []):
+    if agent.get("pane_id") == pane_id and agent.get("agent"):
+        sys.stdout.write(agent["agent"])
+        break
+' <<<"$agents_raw")
+
+shell_ready() {
+  "$HERDR" pane process-info --pane "$pane_id" | python3 -c '
+import json, sys
+text = sys.stdin.read()
+start = text.find("{")
+if start < 0:
+    sys.exit(1)
+info = json.loads(text[start:]).get("result", {}).get("process_info", {})
+fg = str(info.get("foreground_process_group_id") or "")
+shell = str(info.get("shell_pid") or "")
+procs = info.get("foreground_processes") or []
+names = [p.get("name") for p in procs if isinstance(p, dict)]
+shells = {"bash", "zsh", "fish", "sh", "dash", "brush"}
+sys.exit(0 if fg and fg == shell and names and set(names) <= shells else 1)
+'
+}
+
+# Herdr aliases are unique across every workspace and must match
+# [a-z][a-z0-9_-]{0,31}. The kind is the alias until another live agent has it.
+choose_agent_name() {
+  "$HERDR" agent list | HERDR_KIND="$kind" HERDR_LABEL="$label" HERDR_WS="$workspace_id" \
+    HERDR_EXCLUDE="${1:-}" python3 -c '
+import json, os, re, sys
+kind = os.environ["HERDR_KIND"]
+label = os.environ.get("HERDR_LABEL", "")
+ws = os.environ.get("HERDR_WS", "")
+exclude = set(os.environ.get("HERDR_EXCLUDE", "").split())
+text = sys.stdin.read()
+start = text.find("{")
+taken = set(exclude)
+if start >= 0:
+    for agent in json.loads(text[start:]).get("result", {}).get("agents", []):
+        name = agent.get("name")
+        if isinstance(name, str) and name:
+            taken.add(name)
+
+def clean(raw):
+    raw = raw.lower()
+    raw = re.sub(r"[^a-z0-9_-]", "-", raw)
+    raw = re.sub(r"-{2,}", "-", raw).strip("-")
+    raw = raw[:32].strip("-")
+    if re.fullmatch(r"[a-z][a-z0-9_-]{0,31}", raw):
+        return raw
+    return ""
+
+cands = [kind]
+slug = clean(label)
+if slug:
+    room = 32 - (len(kind) + 1)
+    if room > 0:
+        cands.append(clean(kind + "-" + slug[:room]))
+wslug = clean(ws)
+if wslug:
+    room = 32 - (len(kind) + 1)
+    if room > 0:
+        cands.append(clean(kind + "-" + wslug[:room]))
+for n in range(2, 100):
+    cands.append(clean(kind + "-" + str(n)))
+seen = set()
+for cand in cands:
+    if cand and cand not in seen and cand not in taken:
+        sys.stdout.write(cand)
+        break
+    seen.add(cand)
+'
+}
+
+if [[ -n "$existing" ]]; then
+  if [[ "$existing" == "$kind" ]]; then
+    printf 'has: %s is already running in %s\n' "$kind" "$label" >&2
+  else
+    printf 'has: %s is already in %s. Exit it before starting %s.\n' \
+      "$existing" "$label" "$kind" >&2
+    exit 1
+  fi
+else
+  # agent start returns immediately when the pane is still drawing its prompt
+  # (stty, starship). Wait until the shell owns the foreground, then retry.
+  # A taken alias belongs to another directory, so pick the next free name.
+  agent_name=""
+  name_note=""
+  exclude=""
+  started=0
+  last=""
+  for _ in $(seq 1 90); do
+    if [[ -z "$agent_name" ]]; then
+      agent_name=$(choose_agent_name "$exclude")
+      if [[ -z "$agent_name" ]]; then
+        printf 'has: no free Herdr name for %s\n' "$kind" >&2
+        exit 1
+      fi
+      if [[ "$agent_name" != "$kind" && -z "$name_note" ]]; then
+        printf 'has: %s is in use elsewhere, starting this one as %s\n' \
+          "$kind" "$agent_name" >&2
+        name_note=1
+      fi
+    fi
+    if shell_ready; then
+      start_args=("$HERDR" agent start "$agent_name" --kind "$kind" --pane "$pane_id" --timeout 180000)
+      if [[ $# -gt 0 ]]; then
+        start_args+=(-- "$@")
+      fi
+      if last=$("${start_args[@]}" 2>&1); then
+        started=1
+        run_id=$(record_start managed "$@")
+        break
+      fi
+      if grep -q agent_name_taken <<<"$last"; then
+        exclude="$exclude $agent_name"
+        agent_name=""
+        continue
+      fi
+      if ! grep -q agent_pane_busy <<<"$last"; then
+        printf '%s\n' "$last" >&2
+        printf 'has: %s did not start in %s\n' "$kind" "$label" >&2
+        exit 1
+      fi
+    fi
+    sleep 0.5
+  done
+  if [[ "$started" != 1 ]]; then
+    printf 'has: %s did not become a free shell, so %s was not started. Attaching the session.\n' \
+      "$label" "$kind" >&2
+    if [[ -n "$last" ]]; then
+      printf '%s\n' "$last" >&2
+    fi
+  fi
+fi
+
+serve "$terminal_id"

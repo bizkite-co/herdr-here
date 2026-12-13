@@ -3,6 +3,15 @@
 # Resumes a terminal that no other herdr-here client is holding, or creates one.
 set -euo pipefail
 
+if [[ "${1:-}" == "--status" || "${1:-}" == "-s" ]]; then
+  if [[ "${HERDR_ENV:-}" == "1" ]]; then
+    printf 'herdr-here: attached\n'
+    exit 0
+  fi
+  printf 'herdr-here: not attached\n'
+  exit 1
+fi
+
 # The first run after a new version writes the Windows Terminal profiles.
 # The version lives in pyproject.toml. verkit release bumps that file, and
 # this script reads it back so the pane command does not start Python.
@@ -48,7 +57,12 @@ else
 fi
 export HERDR
 
-start=${1:-$PWD}
+# A sourced run (has) passes the directory in HERDR_HERE_DIR. $1 is the agent name there.
+if [[ "${HERDR_HERE_LIBRARY:-}" == 1 ]]; then
+  start=${HERDR_HERE_DIR:-$PWD}
+else
+  start=${1:-$PWD}
+fi
 # C:\foo and C:/foo are Windows paths. Herdr runs in Debian, so convert them first.
 if [[ "$start" =~ ^[A-Za-z]:[\\/] ]]; then
   if ! start=$(wslpath -u "$start"); then
@@ -201,29 +215,6 @@ sys.stdout.write(f"{terminal_id} {workspace_id}\n")
 PY
 }
 
-# Create another terminal in the workspace that already has this root.
-create_in_workspace() {
-  local workspace_id=$1
-  python3 - "$workspace_id" "$HERDR_ROOT" "$HERDR_LABEL" <<'PY'
-import json, os, subprocess, sys
-
-workspace_id, root, label = sys.argv[1], sys.argv[2], sys.argv[3]
-herdr = os.environ["HERDR"]
-args = [herdr, "tab", "create", "--workspace", workspace_id, "--cwd", root, "--label", label, "--no-focus"]
-wt = os.environ.get("HERDR_WT")
-if wt:
-    args.extend(["--env", f"HERDR_WT={wt}"])
-proc = subprocess.run(args, capture_output=True, text=True)
-text = (proc.stdout or "") + (proc.stderr or "")
-start = text.find("{")
-if proc.returncode != 0 or start < 0:
-    sys.stderr.write(text or "herdr tab create failed\n")
-    sys.exit(proc.returncode or 1)
-data = json.loads(text[start:])
-sys.stdout.write(data["result"]["root_pane"]["terminal_id"] + "\n")
-PY
-}
-
 hold_lock() {
   local terminal_id=$1
   local path=$lock_root/${terminal_id}.lock
@@ -258,12 +249,12 @@ choose_terminal() {
         return 0
       fi
     done
+    # One session per directory. A second pane must not create another terminal
+    # in this workspace while the first client still holds it.
     if [[ -n "$fallback_ws" ]]; then
-      terminal_id=$(create_in_workspace "$fallback_ws")
-      workspace_id=$fallback_ws
-      record_root "$workspace_id"
-      hold_lock "$terminal_id"
-      return $?
+      printf '%s: %s already has a session attached in another pane.\n' \
+        "${HERDR_HERE_NAME:-herdr-here}" "$label" >&2
+      return 1
     fi
   elif [[ "$mode" == "created" ]]; then
     row=${choice[1]:-}
@@ -376,15 +367,18 @@ print(ws.get("label") or "")
   exit 1
 }
 
-exec 8>"$lock_root/create.lock"
-flock 8
+# has sources this file and attaches after it starts the agent.
+if [[ "${HERDR_HERE_LIBRARY:-}" != 1 ]]; then
+  exec 8>"$lock_root/create.lock"
+  flock 8
 
-if [[ "${HERDR_ENV:-}" == "1" ]]; then
-  switch_tab
-fi
+  if [[ "${HERDR_ENV:-}" == "1" ]]; then
+    switch_tab
+  fi
 
-if ! choose_terminal; then
-  printf 'herdr-here: could not choose a Herdr terminal.\n' >&2
-  exit 1
+  if ! choose_terminal; then
+    printf 'herdr-here: could not choose a Herdr terminal.\n' >&2
+    exit 1
+  fi
+  serve "$terminal_id"
 fi
-serve "$terminal_id"
