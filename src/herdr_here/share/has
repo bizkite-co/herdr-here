@@ -77,14 +77,26 @@ PY
 }
 
 usage() {
-  printf 'usage: has <agent> [agent arguments...]\n' >&2
-  printf '       has recent\n' >&2
+  printf 'usage: has [--update] <agent> [agent arguments...]\n' >&2
+  printf '       has <agent> --update [agent arguments...]\n' >&2
+  printf '       has recent [--update]\n' >&2
   printf 'agents: %s\n' "${kinds[*]}" >&2
 }
 
+update_codex=0
+if [[ $# -gt 0 && "$1" == "--update" ]]; then
+  update_codex=1
+  shift
+fi
+
 if [[ $# -gt 0 && "$1" == "recent" ]]; then
-  if [[ $# -gt 1 ]]; then
-    printf 'usage: has recent\n' >&2
+  shift
+  if [[ $# -gt 0 && "$1" == "--update" ]]; then
+    update_codex=1
+    shift
+  fi
+  if [[ $# -gt 0 ]]; then
+    usage
     exit 2
   fi
   mapfile -d '' -t recent < <(HERDR_REGISTRY=$registry HERDR_CWD=$(pwd -P) python3 - <<'PY'
@@ -116,6 +128,10 @@ elif [[ $# -lt 1 || "$1" == "-h" || "$1" == "--help" ]]; then
 else
   kind=$1
   shift
+  if [[ $# -gt 0 && "$1" == "--update" ]]; then
+    update_codex=1
+    shift
+  fi
 fi
 known=0
 for name in "${kinds[@]}"; do
@@ -128,6 +144,26 @@ if [[ "$known" != 1 ]]; then
   printf 'has: unknown agent %s\n' "$kind" >&2
   usage
   exit 2
+fi
+
+if [[ "$update_codex" == 1 ]]; then
+  if [[ "$kind" != "codex" ]]; then
+    printf 'has: --update is currently supported only for codex\n' >&2
+    exit 2
+  fi
+  if ! command -v codex >/dev/null 2>&1; then
+    printf 'has: codex is not on PATH\n' >&2
+    exit 1
+  fi
+  printf 'has: running codex update before launch\n' >&2
+  set +e
+  command codex update
+  update_status=$?
+  set -e
+  if [[ "$update_status" != 0 ]]; then
+    printf 'has: codex update failed (exit %s)\n' "$update_status" >&2
+    exit "$update_status"
+  fi
 fi
 
 # Already inside the attached shell. Run the real binary here.
@@ -307,6 +343,9 @@ else
       fi
       if ! grep -q agent_pane_busy <<<"$last"; then
         printf '%s\n' "$last" >&2
+        if [[ "$kind" == "codex" ]] && grep -q agent_not_ready <<<"$last"; then
+          printf 'has: Codex stopped at a startup prompt. Exit that prompt, then retry with: has --update codex\n' >&2
+        fi
         printf 'has: %s did not start in %s\n' "$kind" "$label" >&2
         exit 1
       fi

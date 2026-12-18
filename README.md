@@ -51,11 +51,24 @@ Run `herdr-here --status` or `herdr-here -s` to check whether the current shell 
 has grok -c
 has codex
 has agy
+has --update codex
 ```
 
 Arguments after the agent name are passed through. A directory keeps one Herdr session. If that session is already attached in another pane, `has` and `herdr-here` stop instead of opening a second one. If that session is already in a different agent, `has` stops and leaves it alone. If it is already in the same agent, `has` attaches and does not start a second copy. A shell that is still drawing its prompt is waited on. If it never becomes a free shell, `has` attaches the session and does not type the agent command into it.
 
 `has` keeps a local run history in `${XDG_STATE_HOME:-~/.local/state}/herdr-here/agents.jsonl`. `has recent` reruns the last recorded agent and its arguments for the current directory. Direct agent runs record their stop time when they exit. For agents started in another Herdr pane, the next `has` invocation records when it first notices that Herdr no longer lists the agent.
+
+`has --update` runs `codex update` before starting Codex. These forms are equivalent, and `has recent --update` does the same for a recorded Codex run:
+
+```bash
+has --update codex
+has codex --update
+has recent --update
+```
+
+`--update` is only supported for Codex. Other agents exit with an error. Ordinary `has codex` does not update. If `codex update` fails, `has` stops and does not launch the agent. If Codex is already on PATH but stops at a startup prompt, exit that prompt and retry with `has --update codex`.
+
+To copy text from a Herdr pane, hold Shift while dragging over the text. Herdr copies the selection automatically with its default `copy_on_select` setting.
 
 From a pane that is already attached, `herdr-here` in another directory moves that pane to the workspace for the new directory.
 
