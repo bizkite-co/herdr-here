@@ -289,6 +289,94 @@ def load_workspaces(herdr_bin: str) -> list[WorkspaceItem]:
     return items
 
 
+# curses delivers ctrl+b as ASCII 0x02. Herdr's default close-workspace chord
+# is prefix+shift+d (ctrl+b, then D). This dashboard handles that chord itself.
+CTRL_B = 2
+KEY_TIMEOUT = -1  # curses.ERR
+
+
+@dataclass
+class ClosePrompt:
+    prefix_armed: bool = False
+    pending: WorkspaceItem | None = None
+
+
+def close_prompt_text(prompt: ClosePrompt) -> str | None:
+    if prompt.pending is not None:
+        return f"Close {prompt.pending.label}? The shell in it stops. [y/N]"
+    if prompt.prefix_armed:
+        return "Prefix: D closes the selected workspace"
+    return None
+
+
+def handle_close_key(
+    prompt: ClosePrompt,
+    key: int,
+    items: list[WorkspaceItem],
+    selected: int,
+) -> tuple[ClosePrompt, str, WorkspaceItem | None]:
+    """Decide what ctrl+b D does. A timeout keeps the current prompt.
+
+    Effects are "wait", "consumed", "confirm", "cancel", "none", or "pass".
+    "pass" means the key is not part of the close chord and the caller should
+    handle it. "confirm" means the user accepted closing `target`.
+    """
+    if key == KEY_TIMEOUT:
+        return prompt, "wait", None
+    if prompt.pending is not None:
+        target = prompt.pending
+        if key in (ord("y"), ord("Y")):
+            return ClosePrompt(), "confirm", target
+        return ClosePrompt(), "cancel", target
+    if key == CTRL_B:
+        return ClosePrompt(prefix_armed=True), "consumed", None
+    if prompt.prefix_armed:
+        if key == ord("D") and items and 0 <= selected < len(items):
+            return ClosePrompt(pending=items[selected]), "consumed", None
+        if key == ord("D"):
+            return ClosePrompt(), "none", None
+        return ClosePrompt(), "pass", None
+    return prompt, "pass", None
+
+
+def workspace_close_message(returncode: int, stdout: str, stderr: str, label: str) -> tuple[bool, str]:
+    if returncode == 0:
+        return True, f"Closed {label}."
+    raw = (stderr or stdout or "").strip()
+    detail = raw
+    start = raw.find("{")
+    if start >= 0:
+        try:
+            data = json.loads(raw[start:])
+        except json.JSONDecodeError:
+            data = None
+        err = data.get("error") if isinstance(data, dict) else None
+        if isinstance(err, dict):
+            detail = str(err.get("message") or err.get("code") or raw)
+        elif isinstance(err, str):
+            detail = err
+    detail = " ".join(detail.split())
+    if len(detail) > 160:
+        detail = detail[:157] + "..."
+    if not detail:
+        detail = "herdr workspace close failed"
+    return False, f"Could not close {label}: {detail}"
+
+
+def close_workspace(herdr_bin: str, item: WorkspaceItem) -> tuple[bool, str]:
+    try:
+        proc = subprocess.run(
+            [herdr_bin, "workspace", "close", item.workspace_id],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=5,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return False, f"Could not close {item.label}: {exc}"
+    return workspace_close_message(proc.returncode, proc.stdout, proc.stderr, item.label)
+
+
 def shorten_path(path: str) -> str:
     if not path:
         return ""
@@ -344,6 +432,7 @@ def run_tui(stdscr: curses.window) -> None:
     show_help = False
     message = ""
     message_time = 0.0
+    close_prompt = ClosePrompt()
 
     items: list[WorkspaceItem] = []
     last_refresh = 0.0
@@ -559,16 +648,22 @@ def run_tui(stdscr: curses.window) -> None:
         except curses.error:
             pass
 
-        if message:
+        prompt_text = close_prompt_text(close_prompt)
+        if prompt_text is not None:
+            try:
+                stdscr.addstr(max_y - 1, 0, prompt_text[:max_x], curses.color_pair(1) | curses.A_BOLD)
+            except curses.error:
+                pass
+        elif message:
             try:
                 stdscr.addstr(max_y - 1, 0, message[:max_x], curses.color_pair(1) | curses.A_BOLD)
             except curses.error:
                 pass
         else:
-            if max_x >= 55:
-                shortcuts = "[Enter] Attach  [t] Tab  [r] Refresh  [q] Quit  [?] Help"
+            if max_x >= 72:
+                shortcuts = "[Enter] Attach  [t] Tab  [ctrl+b D] Close  [r] Refresh  [q] Quit"
             elif max_x >= 40:
-                shortcuts = "[Enter] Attach  [t] Tab  [r] Ref  [q] Quit"
+                shortcuts = "[Enter] Attach  [t] Tab  [q] Quit"
             else:
                 shortcuts = "Enter:Attach t:Tab q:Quit"
             try:
@@ -579,7 +674,7 @@ def run_tui(stdscr: curses.window) -> None:
         # Help popup overlay
         if show_help:
             box_w = min(66, max_x - 4)
-            box_h = min(14, max_y - 4)
+            box_h = min(15, max_y - 4)
             start_x = (max_x - box_w) // 2
             start_y = (max_y - box_h) // 2
 
@@ -594,6 +689,7 @@ def run_tui(stdscr: curses.window) -> None:
                 "  j / k or Up / Down Navigate workspaces",
                 "  g / G              Jump to Top / Bottom",
                 "  r                  Refresh status immediately",
+                "  ctrl+b, then D     Close the selected workspace",
                 "  q / Esc            Quit sidebar",
                 "  ?                  Close this help overlay",
                 "──────────────────────────────────────────────────────────",
@@ -616,6 +712,28 @@ def run_tui(stdscr: curses.window) -> None:
         if show_help:
             if key in (ord("?"), ord("q"), ord("Q"), 27, ord("\n"), ord("\r")):
                 show_help = False
+            continue
+
+        close_prompt, effect, target = handle_close_key(close_prompt, key, items, selected)
+        if effect == "confirm" and target is not None:
+            ok, text = close_workspace(herdr_bin, target)
+            message = text
+            message_time = time.time()
+            if ok:
+                items = load_workspaces(herdr_bin)
+                last_refresh = time.time()
+                if selected >= len(items):
+                    selected = max(0, len(items) - 1)
+            continue
+        if effect == "cancel" and target is not None:
+            message = f"Left {target.label} open."
+            message_time = time.time()
+            continue
+        if effect == "none":
+            message = "No workspace selected."
+            message_time = time.time()
+            continue
+        if effect != "pass":
             continue
 
         if key in (ord("q"), ord("Q"), 27):

@@ -63,7 +63,7 @@ A Windows path works too: `herdr-here 'C:\Users\me\repos\some-project'`.
 
 Detach with `ctrl+b q`. A literal `ctrl+b` is `ctrl+b ctrl+b`. Closing the tab leaves the shell running. `herdr-here` in that directory attaches to it again.
 
-`herdr-dash` opens a full-pane dashboard showing all workspaces, git branch and sync statuses, live agent states, and whether each workspace is currently attached to a Windows Terminal pane. Press Enter to attach the current terminal pane, or `t` to open a new tab.
+`herdr-dash` opens a full-pane dashboard showing all workspaces, git branch and sync statuses, live agent states, and whether each workspace is currently attached to a Windows Terminal pane. Press Enter to attach the current terminal pane, or `t` to open a new tab. `ctrl+b` then `D` closes the selected workspace after confirmation. That removes it from Herdr and stops the shell in it. It does not delete the repository.
 
 In Yazi, `g` then `r` opens the hovered directory in Herdr. `g` then `h` is still Go home.
 
