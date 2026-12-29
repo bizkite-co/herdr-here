@@ -13,6 +13,22 @@ def squash(text: str) -> str:
     return "".join(c for c in text.lower() if c.isalnum())
 
 
+def project_dir(agent: dict) -> str:
+    """The folder a session belongs to, which can differ from its process folder."""
+    session = (agent.get("agent_session") or {}).get("value")
+    if agent["agent"] == "claude" and session:
+        for path in (Path.home() / ".claude/projects").glob(f"*/{session}.jsonl"):
+            with path.open(errors="replace") as log:
+                for line in log:
+                    try:
+                        cwd = json.loads(line).get("cwd")
+                    except json.JSONDecodeError:
+                        continue
+                    if cwd:
+                        return cwd
+    return agent["cwd"]
+
+
 def claude_reply(session: str) -> tuple[str, str]:
     """Text and last entry id of the last assistant turn in a Claude Code transcript."""
     for path in (Path.home() / ".claude/projects").glob(f"*/{session}.jsonl"):

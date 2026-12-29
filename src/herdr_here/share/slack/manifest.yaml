@@ -10,6 +10,7 @@ oauth_config:
       - chat:write
       - chat:write.customize
       - files:write
+      - files:read
       - emoji:read
       - channels:history
       - channels:read

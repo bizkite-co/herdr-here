@@ -9,11 +9,12 @@ import logging
 import re
 import threading
 import time
+import urllib.request
 from pathlib import Path
 
 from .herdr import agents, herdr, screen
 from .questions import answer, format_questions, parse_answers, pending_question
-from .transcripts import agy_reply, claude_reply, codex_match, grok_reply
+from .transcripts import agy_reply, claude_reply, codex_match, grok_reply, project_dir
 
 DATA = Path.home() / ".local/share/herdr-slack"
 
@@ -130,7 +131,7 @@ class Bridge:
 
     def sync(self) -> None:
         for agent in agents():
-            project = Path(agent["cwd"]).name
+            project = Path(project_dir(agent)).name
             if "*" not in self.projects and project not in self.projects:
                 continue
             if agent["agent_status"] not in ("idle", "done", "blocked"):
@@ -146,12 +147,14 @@ class Bridge:
         record = self.state["sessions"].get(key)
         blocked = agent["agent_status"] == "blocked"
         mark = f"{blocked}:{agent.get('state_change_seq')}"
+        channel = self.channel(project)
+        if record and record["channel"] != channel:
+            record = None  # filed under another folder before: start a thread in the right one
         if record and record.get("mark") == mark:
             record["pane"] = agent["pane_id"]
             return
         output, turn = latest_output(agent)
         digest = hashlib.sha256(f"{turn}\0{output}".encode()).hexdigest()
-        channel = self.channel(project)
         if not record:
             title = agent.get("terminal_title_stripped") or project
             thread = self.post(channel, f"**{agent['agent']}** · {title}", agent=agent["agent"])
@@ -170,8 +173,28 @@ class Bridge:
         record.update(pane=agent["pane_id"], mark=mark, digest=digest, tries=0)
         self.save()
 
+    def download(self, event: dict) -> list[Path]:
+        """Save a message's files where the agent can read them."""
+        folder = DATA / "uploads" / re.sub(r"[^0-9]", "", event["ts"])
+        folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+        saved = []
+        for number, item in enumerate(event["files"], 1):
+            url = item.get("url_private_download") or item.get("url_private") or ""
+            if not url.startswith("https://files.slack.com/"):
+                raise RuntimeError("Slack did not give a download link for a file.")
+            request = urllib.request.Request(url, headers={"Authorization": f"Bearer {self.web.token}"})
+            with urllib.request.urlopen(request, timeout=60) as response:
+                # Without files:read, Slack answers with its sign-in page.
+                if response.headers.get_content_type() == "text/html" and item.get("mimetype") != "text/html":
+                    raise RuntimeError("The Slack app needs the files:read permission. Add it and reinstall.")
+                name = re.sub(r"[^A-Za-z0-9._-]+", "_", item.get("name") or "file").lstrip(".")[-80:]
+                path = folder / f"{number:02d}-{name}"
+                path.write_bytes(response.read())
+            saved.append(path)
+        return saved
+
     def handle(self, event: dict) -> None:
-        if event.get("type") != "message" or event.get("subtype") or event.get("user") != self.user:
+        if event.get("type") != "message" or event.get("subtype") not in (None, "file_share") or event.get("user") != self.user:
             return
         with self.lock:
             match = next(
@@ -193,6 +216,14 @@ class Bridge:
                 self.post(channel, "That session is no longer running.", thread)
                 return
             pane, text = agent["pane_id"], plain(event.get("text", "")).strip()
+            if event.get("files"):
+                if pending_question(agent)[0]:
+                    self.post(channel, "Answer the open question first, then send the files again.", thread)
+                    return
+                saved = " ".join(str(path) for path in self.download(event))
+                herdr("agent", "prompt", pane, f"{text or 'See the attached files.'} [Attached files: {saved}]")
+                self.post(channel, f"Sent {len(event['files'])} file(s) to the agent.", thread)
+                return
             if text == "!screen":
                 self.post(channel, f"```\n{screen(pane)[-CHUNK + 100:]}\n```", thread)
             elif text.startswith("!keys "):

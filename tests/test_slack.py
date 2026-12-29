@@ -70,6 +70,27 @@ class TranscriptTests(unittest.TestCase):
         self.assertEqual(transcripts.agy_reply("s"), ("Ready", "3"))
 
 
+class ProjectTests(unittest.TestCase):
+    def test_claude_project_comes_from_the_session(self):
+        with tempfile.TemporaryDirectory() as home, patch.object(Path, "home", return_value=Path(home)):
+            write(Path(home) / ".claude/projects/p/s.jsonl", [{"type": "mode"}, {"cwd": "/work/books"}])
+            agent = {"agent": "claude", "agent_session": {"value": "s"}, "cwd": "/work/settings"}
+            self.assertEqual(transcripts.project_dir(agent), "/work/books")
+            self.assertEqual(transcripts.project_dir({"agent": "codex", "cwd": "/work/other"}), "/work/other")
+
+    def test_attached_files_are_not_ignored(self):
+        bridge = relay.Bridge.__new__(relay.Bridge)
+        bridge.user, bridge.lock = "U", __import__("threading").Lock()
+        bridge.state = {"sessions": {"s": {"thread": "1", "channel": "C"}}}
+        agent = {"agent": "codex", "agent_status": "idle", "agent_session": {"value": "s"}, "pane_id": "p"}
+        sent = []
+        with patch.object(relay, "agents", return_value=[agent]), patch.object(relay, "herdr", lambda *a: sent.append(a)), \
+                patch.object(bridge, "download", return_value=[Path("/tmp/a.jpg")], create=True), patch.object(bridge, "post", create=True):
+            bridge.handle({"type": "message", "subtype": "file_share", "user": "U", "channel": "C",
+                           "thread_ts": "1", "text": "Scans", "files": [{}]})
+        self.assertEqual(sent[0][-1], "Scans [Attached files: /tmp/a.jpg]")
+
+
 class CliTests(unittest.TestCase):
     def test_missing_extra_is_explained(self):
         env = dict.fromkeys(cli.REQUIRED, "x")

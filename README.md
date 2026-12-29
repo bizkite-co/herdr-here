@@ -110,7 +110,7 @@ systemctl --user enable --now herdr-slack
 loginctl enable-linger
 ```
 
-In a thread, plain text prompts the agent, `!screen` shows its terminal and `!keys <key...>` presses keys. When Claude Code asks questions, reply with one number per question, such as `2 1,3`.
+In a thread, plain text prompts the agent, attached files are saved on your machine and their paths are sent to the agent, `!screen` shows its terminal and `!keys <key...>` presses keys. When Claude Code asks questions, reply with one number per question, such as `2 1,3`.
 
 Claude, Codex, Grok and Antigravity replies are read from their logs and keep their formatting. Other agents show the terminal screen. Add custom emoji named `agent-claude`, `agent-codex` and so on to give each agent its own icon.
 
