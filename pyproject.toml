@@ -19,6 +19,10 @@ classifiers = [
 [project.scripts]
 herdr-here-install = "herdr_here.install:main"
 herdr-dash = "herdr_here.dash:main"
+herdr-slack = "herdr_here.slack.cli:main"
+
+[project.optional-dependencies]
+slack = ["slack_sdk>=3.33"]
 
 [dependency-groups]
 dev = ["verkit>=0.2.1"]
@@ -35,4 +39,4 @@ script-files = [
 where = ["src"]
 
 [tool.setuptools.package-data]
-herdr_here = ["share/*"]
+herdr_here = ["share/*", "share/slack/*"]

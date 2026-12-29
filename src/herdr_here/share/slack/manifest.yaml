@@ -1,0 +1,27 @@
+display_information:
+  name: herdr bridge
+features:
+  bot_user:
+    display_name: herdr
+    always_online: false
+oauth_config:
+  scopes:
+    bot:
+      - chat:write
+      - chat:write.customize
+      - files:write
+      - emoji:read
+      - channels:history
+      - channels:read
+      - channels:manage
+      - groups:history
+      - groups:read
+      - groups:write
+settings:
+  event_subscriptions:
+    bot_events:
+      - message.channels
+      - message.groups
+  interactivity:
+    is_enabled: true
+  socket_mode_enabled: true

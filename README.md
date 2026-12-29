@@ -6,7 +6,7 @@ Windows Terminal keeps the tabs and panes. Herdr keeps the shells alive after a 
 
 ## Install
 
-From Debian, Ubuntu, or another WSL distro, after this package is on PyPI:
+From Debian, Ubuntu, or another WSL distro:
 
 ```bash
 uv tool install herdr-here
@@ -14,7 +14,7 @@ uv tool install herdr-here
 
 That puts `herdr-here`, `herdr-dash`, `has`, and `herdr-here-install` on `PATH`. `uv` installs those commands and does not run them, so it cannot see your Windows user or edit Windows Terminal by itself. The first `herdr-here` runs `herdr-here-install`, writes the profiles, and then attaches. Run `herdr-here-install` on its own when you want the profiles before you attach.
 
-Until the package is published, install this checkout:
+To install a checkout instead:
 
 ```bash
 uv tool install --from ~/repos/herdr-here herdr-here
@@ -80,11 +80,44 @@ Detach with `ctrl+b q`. A literal `ctrl+b` is `ctrl+b ctrl+b`. Closing the tab l
 
 In Yazi, `g` then `r` opens the hovered directory in Herdr. `g` then `h` is still Go home.
 
+## Continue a session from Slack
+
+`herdr-slack` relays every agent that herdr runs, so you can read replies and answer from your phone. Each project folder gets a private channel and each agent session gets a thread. The terminal stays usable.
+
+Agent output is stored in Slack, so list only projects whose content may go there. The one Slack member you name can prompt and press keys in your agents, which run commands on your machine.
+
+```bash
+uv tool install 'herdr-here[slack]'
+herdr-slack manifest          # paste into https://api.slack.com/apps to create the app
+```
+
+Enable Socket Mode, create an app-level token with `connections:write`, and install the app to your workspace. Then create `~/.local/share/herdr-slack/env`, readable only by you (`chmod 600`):
+
+```
+SLACK_BOT_TOKEN=xoxb-...
+SLACK_APP_TOKEN=xapp-...
+SLACK_USER_ID=your member ID (Profile, then Copy member ID)
+HERDR_SLACK_PROJECTS=project-folder,another-folder
+```
+
+`*` relays every project. Run `herdr-slack` to try it. To start it with your distro (systemd required):
+
+```bash
+herdr-slack service > ~/.config/systemd/user/herdr-slack.service
+systemctl --user daemon-reload
+systemctl --user enable --now herdr-slack
+loginctl enable-linger
+```
+
+In a thread, plain text prompts the agent, `!screen` shows its terminal and `!keys <key...>` presses keys. When Claude Code asks questions, reply with one number per question, such as `2 1,3`.
+
+Claude, Codex, Grok and Antigravity replies are read from their logs and keep their formatting. Other agents show the terminal screen. Add custom emoji named `agent-claude`, `agent-codex` and so on to give each agent its own icon.
+
 ## Why these tools
 
 `herdr-here` is bash. It runs at the start of a pane, and a package manager there would be another thing that has to work before the shell does.
 
-`herdr-dash` and `herdr-here-install` are Python 3, standard library only (using curses, json, fcntl, and subprocess). They require zero external dependencies. Publishing entry points is what makes `uv tool install herdr-here` work.
+`herdr-dash` and `herdr-here-install` are Python 3, standard library only (using curses, json, fcntl, and subprocess). They require zero external dependencies. Only the optional `herdr-slack` command has one. Publishing entry points is what makes `uv tool install herdr-here` work.
 
 ## Release
 
@@ -97,8 +130,6 @@ mise run release patch   # or minor / major
 
 `verkit tag` tags the version already committed, without bumping it. Use that for the first upload of `0.1.0`. Later uploads use `verkit release`.
 
-PyPI still needs a trusted publisher for this GitHub repository: project `herdr-here`, workflow `publish.yml`, and the `id-token: write` permission already in that file. This checkout has no `origin` remote yet.
-
 ## Layout
 
 | Path | Role |
@@ -108,6 +139,8 @@ PyPI still needs a trusted publisher for this GitHub repository: project `herdr-
 | `src/herdr_here/share/herdr-dash` | Open the dashboard in the matching Terminal build |
 | `src/herdr_here/share/yazi-keymap.toml` | Optional `g r` keymap |
 | `src/herdr_here/install.py` | Detect this machine and write the Terminal profiles |
+| `src/herdr_here/slack/` | Slack relay: herdr client, log readers, questions, relay, and a thin command |
+| `src/herdr_here/share/slack/` | Slack app manifest and systemd unit |
 | `pyproject.toml` | Package metadata. verkit bumps `version` here |
 | `mise.toml` | `mise run release` calls `verkit release` |
 | `.github/workflows/publish.yml` | Publishes a `v*` tag to PyPI |

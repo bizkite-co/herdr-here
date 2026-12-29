@@ -36,42 +36,42 @@ def workspace(label: str, workspace_id: str) -> WorkspaceItem:
 
 class WorkspaceCloseMessageTests(unittest.TestCase):
     def test_success_names_the_workspace(self) -> None:
-        ok, text = workspace_close_message(0, "", "", "Strata")
+        ok, text = workspace_close_message(0, "", "", "beta-app")
         self.assertTrue(ok)
-        self.assertEqual(text, "Closed Strata.")
+        self.assertEqual(text, "Closed beta-app.")
 
     def test_json_error_uses_the_server_message(self) -> None:
         raw = '{"error":{"code":"workspace_group_close_required","message":"linked worktrees are open"}}\n'
-        ok, text = workspace_close_message(1, "", raw, "Strata")
+        ok, text = workspace_close_message(1, "", raw, "beta-app")
         self.assertFalse(ok)
-        self.assertEqual(text, "Could not close Strata: linked worktrees are open")
+        self.assertEqual(text, "Could not close beta-app: linked worktrees are open")
 
     def test_json_error_falls_back_to_the_code(self) -> None:
         raw = 'noise {"error":{"code":"workspace_group_close_required"}}'
-        ok, text = workspace_close_message(1, "", raw, "Strata")
+        ok, text = workspace_close_message(1, "", raw, "beta-app")
         self.assertFalse(ok)
-        self.assertEqual(text, "Could not close Strata: workspace_group_close_required")
+        self.assertEqual(text, "Could not close beta-app: workspace_group_close_required")
 
     def test_plain_error_is_kept(self) -> None:
-        ok, text = workspace_close_message(1, "", "connection refused", "Strata")
+        ok, text = workspace_close_message(1, "", "connection refused", "beta-app")
         self.assertFalse(ok)
-        self.assertEqual(text, "Could not close Strata: connection refused")
+        self.assertEqual(text, "Could not close beta-app: connection refused")
 
     def test_empty_failure_has_a_fallback(self) -> None:
-        ok, text = workspace_close_message(1, "", "   ", "Strata")
+        ok, text = workspace_close_message(1, "", "   ", "beta-app")
         self.assertFalse(ok)
-        self.assertEqual(text, "Could not close Strata: herdr workspace close failed")
+        self.assertEqual(text, "Could not close beta-app: herdr workspace close failed")
 
     def test_long_error_is_shortened(self) -> None:
-        ok, text = workspace_close_message(1, "", "x" * 200, "Strata")
+        ok, text = workspace_close_message(1, "", "x" * 200, "beta-app")
         self.assertFalse(ok)
-        self.assertLessEqual(len(text), len("Could not close Strata: ") + 160)
+        self.assertLessEqual(len(text), len("Could not close beta-app: ") + 160)
         self.assertTrue(text.endswith("..."))
 
 
 class CloseChordTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.items = [workspace("company-cli", "w1B"), workspace("Strata", "w1J")]
+        self.items = [workspace("alpha-app", "w1B"), workspace("beta-app", "w1J")]
 
     def test_ctrl_b_then_shift_d_asks_to_close_the_selected_workspace(self) -> None:
         prompt, effect, target = handle_close_key(ClosePrompt(), CTRL_B, self.items, 1)
@@ -85,7 +85,7 @@ class CloseChordTests(unittest.TestCase):
         self.assertEqual(prompt.pending, self.items[1])
         self.assertEqual(
             close_prompt_text(prompt),
-            "Close Strata? The shell in it stops. [y/N]",
+            "Close beta-app? The shell in it stops. [y/N]",
         )
 
     def test_lowercase_d_does_not_ask_to_close(self) -> None:
@@ -113,7 +113,7 @@ class CloseChordTests(unittest.TestCase):
         for key in (ord("n"), ord("q"), ord("D"), 27):
             prompt, effect, target = handle_close_key(asking, key, self.items, 0)
             self.assertEqual(effect, "cancel")
-            self.assertEqual(target.label, "Strata")
+            self.assertEqual(target.label, "beta-app")
             self.assertIsNone(prompt.pending)
 
     def test_timeout_keeps_the_prefix_and_the_question(self) -> None:
@@ -135,12 +135,12 @@ class CloseChordTests(unittest.TestCase):
 
 class CloseWorkspaceCommandTests(unittest.TestCase):
     def test_close_runs_workspace_close_for_that_id_only(self) -> None:
-        item = workspace("Strata", "w1J")
+        item = workspace("beta-app", "w1J")
         completed = subprocess.CompletedProcess(args=[], returncode=0, stdout="", stderr="")
         with patch("herdr_here.dash.subprocess.run", return_value=completed) as run:
             ok, text = close_workspace("/usr/bin/herdr", item)
         self.assertTrue(ok)
-        self.assertEqual(text, "Closed Strata.")
+        self.assertEqual(text, "Closed beta-app.")
         run.assert_called_once_with(
             ["/usr/bin/herdr", "workspace", "close", "w1J"],
             capture_output=True,
@@ -151,14 +151,14 @@ class CloseWorkspaceCommandTests(unittest.TestCase):
         self.assertNotIn("--group", run.call_args.args[0])
 
     def test_close_reports_a_timeout_without_claiming_success(self) -> None:
-        item = workspace("Strata", "w1J")
+        item = workspace("beta-app", "w1J")
         with patch(
             "herdr_here.dash.subprocess.run",
             side_effect=subprocess.TimeoutExpired(cmd="herdr", timeout=5),
         ):
             ok, text = close_workspace("/usr/bin/herdr", item)
         self.assertFalse(ok)
-        self.assertIn("Strata", text)
+        self.assertIn("beta-app", text)
         self.assertNotIn("Closed", text)
 
 

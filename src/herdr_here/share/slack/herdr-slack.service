@@ -1,0 +1,13 @@
+[Unit]
+Description=Relay herdr agents to Slack
+StartLimitIntervalSec=0
+
+[Service]
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/.local/bin/herdr-slack
+Restart=on-failure
+SuccessExitStatus=143
+RestartSec=10
+
+[Install]
+WantedBy=default.target
