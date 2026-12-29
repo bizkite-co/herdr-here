@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import fcntl
+import logging
 import os
 import sys
 import time
@@ -26,6 +27,7 @@ def load_env() -> None:
 
 
 def run() -> None:
+    logging.basicConfig(format="%(message)s")
     load_env()
     missing = [k for k in REQUIRED if not os.environ.get(k)]
     if missing:

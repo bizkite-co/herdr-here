@@ -91,7 +91,7 @@ uv tool install 'herdr-here[slack]'
 herdr-slack manifest          # paste into https://api.slack.com/apps to create the app
 ```
 
-Enable Socket Mode, create an app-level token with `connections:write`, and install the app to your workspace. Then create `~/.local/share/herdr-slack/env`, readable only by you (`chmod 600`):
+Enable Socket Mode, create an app-level token with `connections:write`, and install the app to your workspace. Then run `mkdir -p ~/.local/share/herdr-slack` and create an `env` file in it, readable only by you (`chmod 600`):
 
 ```
 SLACK_BOT_TOKEN=xoxb-...
@@ -103,6 +103,7 @@ HERDR_SLACK_PROJECTS=project-folder,another-folder
 `*` relays every project. Run `herdr-slack` to try it. To start it with your distro (systemd required):
 
 ```bash
+mkdir -p ~/.config/systemd/user
 herdr-slack service > ~/.config/systemd/user/herdr-slack.service
 systemctl --user daemon-reload
 systemctl --user enable --now herdr-slack

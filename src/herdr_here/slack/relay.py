@@ -5,8 +5,8 @@ from __future__ import annotations
 import hashlib
 import html
 import json
+import logging
 import re
-import sys
 import threading
 import time
 from pathlib import Path
@@ -18,6 +18,7 @@ from .transcripts import agy_reply, claude_reply, codex_match, grok_reply
 DATA = Path.home() / ".local/share/herdr-slack"
 
 
+log = logging.getLogger(__name__)
 CHUNK = 11000  # Slack caps a markdown block at 12000 characters.
 
 
@@ -138,7 +139,7 @@ class Bridge:
                 with self.lock:
                     self.sync_agent(agent, project)
             except Exception as error:
-                print(f"sync failed for {project}: {error}", file=sys.stderr, flush=True)
+                log.warning("sync failed for %s: %s", project, error)
 
     def sync_agent(self, agent: dict, project: str) -> None:
         key = session_key(agent)
