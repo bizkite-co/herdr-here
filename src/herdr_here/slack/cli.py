@@ -62,6 +62,8 @@ def run() -> None:
         if request.type == "events_api" and event_id not in seen:  # Slack may redeliver
             seen.add(event_id)
             bridge.handle(request.payload["event"])
+        elif request.type == "interactive":
+            bridge.button(request.payload)
 
     socket.socket_mode_request_listeners.append(listen)
     socket.connect()

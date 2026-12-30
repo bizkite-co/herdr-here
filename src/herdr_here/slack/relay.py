@@ -21,6 +21,7 @@ import urllib.request
 from pathlib import Path
 
 from .herdr import agents, herdr, screen
+from .images import image_paths
 from .questions import answer, format_questions, parse_answers, pending_question
 from .transcripts import agy_reply, claude_reply, codex_match, grok_reply, project_dir
 
@@ -30,6 +31,10 @@ DATA = Path.home() / ".local/share/herdr-slack"
 log = logging.getLogger(__name__)
 CHUNK = 11000  # Slack caps a markdown block at 12000 characters.
 READ_ALOUD = ("loud_sound", "sound", "speaker")  # reactions that ask for audio
+LISTEN = {
+    "type": "actions",
+    "elements": [{"type": "button", "action_id": "listen", "text": {"type": "plain_text", "text": "▶ Listen"}}],
+}
 REMEMBERED = 5000  # messages whose session is kept, for replies in their threads
 
 
@@ -140,8 +145,20 @@ class Bridge:
                 del messages[old]
             self.save()
 
+    def kept(self, ts: str) -> Path:
+        return self.path.parent / "replies" / f"{re.sub(r'[^0-9.]', '', ts)}.md"
+
+    def keep(self, ts: str, text: str) -> None:
+        """Keep a reply as written: Slack hands it back with the line breaks gone."""
+        path = self.kept(ts)
+        path.parent.mkdir(mode=0o700, exist_ok=True)
+        path.write_text(text)
+        for old in sorted(path.parent.glob("*.md"))[:-500]:
+            old.unlink(missing_ok=True)
+
     def post(
-        self, channel: str, text: str, thread: str | None = None, agent: str = "", key: str = "", title: str = ""
+        self, channel: str, text: str, thread: str | None = None, agent: str = "", key: str = "", title: str = "",
+        listen: bool = False,
     ) -> None:
         name, icon = AGENTS.get(agent, (agent, ":white_circle:"))
         if f"agent-{agent}" in self.emoji:
@@ -152,6 +169,8 @@ class Bridge:
         for start in range(0, len(text) or 1, CHUNK):
             part = text[start : start + CHUNK] or "(no output)"
             message = {"channel": channel, "markdown_text": part}
+            if listen:  # a button needs blocks; `text` is what notifications and read-aloud use
+                message = {"channel": channel, "text": part, "blocks": [{"type": "markdown", "text": part}, LISTEN]}
             if thread:
                 message["thread_ts"] = thread
             try:
@@ -162,6 +181,22 @@ class Bridge:
                 sent = self.web.chat_postMessage(**message)  # no chat:write.customize yet
             if key:
                 self.remember(channel, sent["ts"], key)
+            if listen:
+                self.keep(sent["ts"], part)
+
+    def show_images(self, channel: str, record: dict, output: str, agent: dict) -> None:
+        """Upload the images a reply names, each once."""
+        shown = record.setdefault("images", [])
+        for path in image_paths(output, project_dir(agent)):
+            stamp = f"{path}:{path.stat().st_mtime_ns}"
+            if stamp in shown:
+                continue
+            try:
+                self.web.files_upload_v2(channel=channel, file=str(path), title=path.name)
+                shown.append(stamp)
+            except Exception as error:  # the reply itself is already posted
+                log.warning("could not upload %s: %s", path.name, error)
+        del shown[:-200]
 
     def sync(self) -> None:
         running = [(agent, project_of(agent)) for agent in agents()]
@@ -202,7 +237,9 @@ class Bridge:
             note = "**Waiting for you.** Reply with `!keys …`\n\n" if blocked else ""
             if pending_question(agent)[0]:
                 note = "**Waiting for you.**\n\n"
-            self.post(channel, note + output, **who)
+            self.post(channel, note + output, listen=True, **who)
+            if turn:  # an agent's own words, not a copy of the screen
+                self.show_images(channel, record, output, agent)
         elif record.get("tries", 0) < 3:
             # herdr can report a finished turn before the transcript is written: look again.
             record["tries"] = record.get("tries", 0) + 1
@@ -229,13 +266,16 @@ class Bridge:
     def speak(self, channel: str, ts: str) -> None:
         found = self.web.conversations_replies(channel=channel, ts=ts, limit=1, inclusive=True)["messages"]
         message = next((m for m in found if m["ts"] == ts), None)
-        if not message or not message.get("text"):
+        if not message:
+            return
+        text = self.kept(ts).read_text() if self.kept(ts).exists() else plain(message.get("text", ""))
+        if not text:
             return
         self.mark(channel, ts, "headphones")
         thread = message.get("thread_ts") if message.get("thread_ts") != ts else None
         with tempfile.TemporaryDirectory() as folder:
             source = Path(folder) / "text.txt"
-            source.write_text(plain(message["text"]))
+            source.write_text(text)
             command = [sys.executable, "-m", "herdr_here.slack.speech", str(source), str(Path(folder) / "reply")]
             with (Path(folder) / "errors").open("w+") as errors:
                 with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=errors, text=True) as speech:
@@ -251,6 +291,16 @@ class Bridge:
             return
         if item.get("channel") in self.state["channels"].values():
             self.to_read.put(item)
+
+    def button(self, payload: dict) -> None:
+        """A tap on ▶ Listen under a reply."""
+        if payload.get("type") != "block_actions" or (payload.get("user") or {}).get("id") != self.user:
+            return
+        channel = (payload.get("channel") or {}).get("id")
+        if channel in self.state["channels"].values():
+            for action in payload.get("actions", []):
+                if action.get("action_id") == "listen":
+                    self.to_read.put({"channel": channel, "ts": payload["message"]["ts"]})
 
     def download(self, event: dict) -> list[Path]:
         """Save a message's files where the agent can read them."""

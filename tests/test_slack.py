@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from herdr_here.slack import cli, questions, relay, speech, transcripts
+from herdr_here.slack import cli, images, questions, relay, speech, transcripts
 
 QUESTIONS = [
     {"question": "Colour?", "options": [{"label": "Red"}, {"label": "Blue", "description": "Cool"}]},
@@ -173,6 +173,30 @@ class SpeechTests(unittest.TestCase):
         item = {"type": "message", "channel": "C", "ts": "1"}
         for user, name in (("X", "loud_sound"), ("U", "thumbsup"), ("U", "loud_sound")):
             bridge.handle({"type": "reaction_added", "user": user, "reaction": name, "item": item})
+        self.assertEqual(bridge.to_read.qsize(), 1)
+
+
+class ImageTests(unittest.TestCase):
+    def test_only_images_from_allowed_folders(self):
+        with tempfile.TemporaryDirectory() as root:
+            project, other, temp = (Path(root) / name for name in ("project", "other", "temp"))
+            for folder in (project / "out", other, temp):
+                folder.mkdir(parents=True)
+            for path in (project / "out/a.png", project / "my chart.jpg", other / "secret.png", temp / "t.gif"):
+                path.write_bytes(b"x")
+            (project / "link.png").symlink_to(other / "secret.png")
+            text = (f"Saved out/a.png. See [chart](my chart.jpg), `{temp}/t.gif`, {other}/secret.png, "
+                    "link.png, ../other/secret.png and missing.png")
+            with patch.object(tempfile, "gettempdir", return_value=str(temp)):
+                found = images.image_paths(text, str(project))
+            self.assertEqual(sorted(p.name for p in found), ["a.png", "my chart.jpg", "t.gif"])
+
+    def test_only_my_tap_is_queued(self):
+        bridge = relay.Bridge.__new__(relay.Bridge)
+        bridge.user, bridge.state, bridge.to_read = "U", {"channels": {"h-p": "C"}}, __import__("queue").Queue()
+        for user in ("X", "U"):
+            bridge.button({"type": "block_actions", "user": {"id": user}, "channel": {"id": "C"},
+                           "message": {"ts": "1"}, "actions": [{"action_id": "listen"}]})
         self.assertEqual(bridge.to_read.qsize(), 1)
 
 

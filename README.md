@@ -112,9 +112,13 @@ loginctl enable-linger
 
 Type in the channel to reach the session running there. When a project has more than one, reply in a thread on a message from the one you mean. Plain text prompts the agent, attached files are saved on your machine and their paths are sent to the agent, `!screen` shows its terminal and `!keys <key...>` presses keys. When Claude Code asks questions, reply with one number per question, such as `2 1,3`.
 
+### Images
+
+When a reply names a PNG, JPEG, GIF or WebP file in the project folder or the temp folder, the image is uploaded to the channel. Files elsewhere are never uploaded.
+
 ### Read a reply aloud
 
-Add a 🔊 reaction to a message and the audio is posted to the channel, in parts for a long reply. It is made on your machine with [Kokoro](https://github.com/thewh1teagle/kokoro-onnx), so the text is not sent to a speech service.
+Tap **▶ Listen** under a reply, or add a 🔊 reaction to any message, and the audio is posted to the channel, in parts for a long reply. It is made on your machine with [Kokoro](https://github.com/thewh1teagle/kokoro-onnx), so the text is not sent to a speech service.
 
 ```bash
 uv tool install 'herdr-here[slack,voice]'
