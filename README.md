@@ -114,6 +114,10 @@ In a thread, plain text prompts the agent, attached files are saved on your mach
 
 Claude, Codex, Grok and Antigravity replies are read from their logs and keep their formatting. Other agents show the terminal screen. Add custom emoji named `agent-claude`, `agent-codex` and so on to give each agent its own icon.
 
+### Other ways to do this
+
+Other tools bridge agents to phones and chat, including several for Herdr and Herdr's own phone app. See [how they compare](docs/markets/herdr-slack.md) before choosing.
+
 ## Why these tools
 
 `herdr-here` is bash. It runs at the start of a pane, and a package manager there would be another thing that has to work before the shell does.
