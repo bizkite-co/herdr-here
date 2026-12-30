@@ -10,7 +10,11 @@ import hashlib
 import html
 import json
 import logging
+import queue
 import re
+import subprocess
+import sys
+import tempfile
 import threading
 import time
 import urllib.request
@@ -25,6 +29,7 @@ DATA = Path.home() / ".local/share/herdr-slack"
 
 log = logging.getLogger(__name__)
 CHUNK = 11000  # Slack caps a markdown block at 12000 characters.
+READ_ALOUD = ("loud_sound", "sound", "speaker")  # reactions that ask for audio
 REMEMBERED = 5000  # messages whose session is kept, for replies in their threads
 
 
@@ -98,6 +103,7 @@ class Bridge:
     def __init__(self, web, user: str, projects: set[str]):
         self.web, self.user, self.projects = web, user, projects
         self.lock = threading.RLock()
+        self.to_read: queue.Queue = queue.Queue()
         try:
             self.emoji = set(web.emoji_list()["emoji"])
         except Exception:  # no emoji:read yet
@@ -204,6 +210,48 @@ class Bridge:
         record.update(pane=agent["pane_id"], mark=mark, digest=digest, tries=0)
         self.save()
 
+    def mark(self, channel: str, ts: str, name: str) -> None:
+        """React to a message. Needs reactions:write, and is only a courtesy."""
+        try:
+            self.web.reactions_add(channel=channel, timestamp=ts, name=name)
+        except Exception as error:
+            log.debug("could not react: %s", error)
+
+    def read_aloud(self) -> None:
+        """Post audio for the queued messages, one at a time."""
+        while True:
+            item = self.to_read.get()
+            try:
+                self.speak(item["channel"], item["ts"])
+            except Exception as error:
+                self.post(item["channel"], f"Could not read that aloud: `{error}`")
+
+    def speak(self, channel: str, ts: str) -> None:
+        found = self.web.conversations_replies(channel=channel, ts=ts, limit=1, inclusive=True)["messages"]
+        message = next((m for m in found if m["ts"] == ts), None)
+        if not message or not message.get("text"):
+            return
+        self.mark(channel, ts, "headphones")
+        thread = message.get("thread_ts") if message.get("thread_ts") != ts else None
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "text.txt"
+            source.write_text(plain(message["text"]))
+            command = [sys.executable, "-m", "herdr_here.slack.speech", str(source), str(Path(folder) / "reply")]
+            with (Path(folder) / "errors").open("w+") as errors:
+                with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=errors, text=True) as speech:
+                    for line in speech.stdout:  # upload each part as soon as it exists
+                        self.web.files_upload_v2(channel=channel, thread_ts=thread, file=line.strip(), title="Read aloud")
+                if speech.returncode:
+                    errors.seek(0)
+                    raise RuntimeError(errors.read().strip().splitlines()[-1][:300])
+
+    def reaction(self, event: dict) -> None:
+        item = event.get("item") or {}
+        if event.get("user") != self.user or event.get("reaction") not in READ_ALOUD or item.get("type") != "message":
+            return
+        if item.get("channel") in self.state["channels"].values():
+            self.to_read.put(item)
+
     def download(self, event: dict) -> list[Path]:
         """Save a message's files where the agent can read them."""
         folder = DATA / "uploads" / re.sub(r"[^0-9]", "", event["ts"])
@@ -251,6 +299,9 @@ class Bridge:
         return None, f"More than one session is running here:\n{names}\n\nReply in a thread on a message from the one you mean."
 
     def handle(self, event: dict) -> None:
+        if event.get("type") == "reaction_added":
+            self.reaction(event)
+            return
         if event.get("type") != "message" or event.get("user") != self.user:
             return
         if event.get("subtype") not in (None, "file_share", "thread_broadcast"):
@@ -278,6 +329,7 @@ class Bridge:
                 saved = " ".join(str(path) for path in self.download(event))
                 herdr("agent", "prompt", pane, f"{text or 'See the attached files.'} [Attached files: {saved}]")
                 reply(f"Sent {len(event['files'])} file(s) to the agent.")
+                self.mark(channel, event.get("ts", ""), "white_check_mark")
             elif text == "!screen":
                 reply(f"```\n{screen(pane)[-CHUNK + 100:]}\n```")
             elif text.startswith("!keys "):
@@ -293,5 +345,6 @@ class Bridge:
                     reply("Answers sent.")
             elif text:
                 herdr("agent", "prompt", pane, f" {text}" if text.startswith("-") else text)
+                self.mark(channel, event.get("ts", ""), "white_check_mark")
         except Exception as error:  # report it where the user is looking
             self.post(channel, f"Could not do that: `{error}`", thread)

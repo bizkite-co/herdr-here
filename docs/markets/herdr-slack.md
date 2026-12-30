@@ -90,7 +90,8 @@ session. This comes from roundup articles, not vendor documentation.
 - **Agent logs are not a public interface.** A new agent version can change the
   format or its dialogs and break parsing or key presses.
 - **Questions are handled for Claude Code only.**
-- **Text-to-speech is not built in.** None of the products read states it either.
+- **Text-to-speech** runs locally on request (a reaction). It is slower than a
+  speech service. None of the products read states that they have it.
 - **Slack is a dependency.** Plans, limits and API terms can change. The log
   readers and question handling do not depend on Slack, so another chat service
   such as Zulip could replace the posting layer.

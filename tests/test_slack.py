@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from herdr_here.slack import cli, questions, relay, transcripts
+from herdr_here.slack import cli, questions, relay, speech, transcripts
 
 QUESTIONS = [
     {"question": "Colour?", "options": [{"label": "Red"}, {"label": "Blue", "description": "Cool"}]},
@@ -147,6 +147,33 @@ class FlatChannelTests(unittest.TestCase):
         self.running = [self.agent("b")]
         self.say("still there?", thread="1")
         self.assertEqual(self.sent, [])
+
+
+class SpeechTests(unittest.TestCase):
+    def test_marks_are_not_spoken(self):
+        text = speech.speakable("## Done\n- *Fixed* `bridge.py`\n```\nx = 1\n```\nSee <https://a.example|the docs>")
+        for noise in ("#", "*", "`", "x = 1", "https"):
+            self.assertNotIn(noise, text)
+        for words in ("Done.", "Fixed bridge.py.", "Code omitted.", "the docs"):
+            self.assertIn(words, text)
+
+    def test_long_text_is_split_without_losing_words(self):
+        text = "One two three. " * 100 + "x" * 50
+        pieces = speech.parts(text, 100)
+        self.assertTrue(all(len(piece) <= 100 for piece in pieces))
+        self.assertEqual(" ".join(pieces).split(), text.split())
+
+    def test_voice_blend(self):
+        self.assertEqual(speech.voice_mix("am_a"), [("am_a", 1.0)])
+        self.assertEqual(speech.voice_mix("a:3,b:1"), [("a", 0.75), ("b", 0.25)])
+
+    def test_only_my_speaker_reaction_is_queued(self):
+        bridge = relay.Bridge.__new__(relay.Bridge)
+        bridge.user, bridge.state, bridge.to_read = "U", {"channels": {"h-p": "C"}}, __import__("queue").Queue()
+        item = {"type": "message", "channel": "C", "ts": "1"}
+        for user, name in (("X", "loud_sound"), ("U", "thumbsup"), ("U", "loud_sound")):
+            bridge.handle({"type": "reaction_added", "user": user, "reaction": name, "item": item})
+        self.assertEqual(bridge.to_read.qsize(), 1)
 
 
 class CliTests(unittest.TestCase):

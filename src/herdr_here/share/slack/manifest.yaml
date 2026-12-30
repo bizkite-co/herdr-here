@@ -12,6 +12,8 @@ oauth_config:
       - files:write
       - files:read
       - emoji:read
+      - reactions:read
+      - reactions:write
       - channels:history
       - channels:read
       - channels:manage
@@ -23,6 +25,7 @@ settings:
     bot_events:
       - message.channels
       - message.groups
+      - reaction_added
   interactivity:
     is_enabled: true
   socket_mode_enabled: true

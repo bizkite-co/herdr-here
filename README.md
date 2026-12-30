@@ -112,6 +112,16 @@ loginctl enable-linger
 
 Type in the channel to reach the session running there. When a project has more than one, reply in a thread on a message from the one you mean. Plain text prompts the agent, attached files are saved on your machine and their paths are sent to the agent, `!screen` shows its terminal and `!keys <key...>` presses keys. When Claude Code asks questions, reply with one number per question, such as `2 1,3`.
 
+### Read a reply aloud
+
+Add a 🔊 reaction to a message and the audio is posted to the channel, in parts for a long reply. It is made on your machine with [Kokoro](https://github.com/thewh1teagle/kokoro-onnx), so the text is not sent to a speech service.
+
+```bash
+uv tool install 'herdr-here[slack,voice]'
+```
+
+Download `kokoro-v1.0.onnx` and `voices-v1.0.bin` from the [model release](https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0) into `~/.local/share/herdr-slack/voices/kokoro/`. To change the voice, set `HERDR_SLACK_VOICE` in the env file to a Kokoro voice name, or a blend such as `am_michael:0.6,am_fenrir:0.4` (the default).
+
 Claude, Codex, Grok and Antigravity replies are read from their logs and keep their formatting. Other agents show the terminal screen. Add custom emoji named `agent-claude`, `agent-codex` and so on to give each agent its own icon.
 
 ### Other ways to do this

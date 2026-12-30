@@ -7,6 +7,7 @@ import fcntl
 import logging
 import os
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -53,6 +54,7 @@ def run() -> None:
     bridge = Bridge(web, os.environ["SLACK_USER_ID"], projects)
     socket = SocketModeClient(app_token=os.environ["SLACK_APP_TOKEN"], web_client=web)
     seen: set[str] = set()
+    threading.Thread(target=bridge.read_aloud, daemon=True).start()
 
     def listen(client, request):
         client.send_socket_mode_response(SocketModeResponse(envelope_id=request.envelope_id))

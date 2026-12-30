@@ -23,6 +23,7 @@ herdr-slack = "herdr_here.slack.cli:main"
 
 [project.optional-dependencies]
 slack = ["slack_sdk>=3.33"]
+voice = ["kokoro-onnx>=0.4; python_version >= '3.10'", "soundfile>=0.12; python_version >= '3.10'"]
 
 [dependency-groups]
 dev = ["verkit>=0.2.1"]
