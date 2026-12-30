@@ -80,15 +80,73 @@ class ProjectTests(unittest.TestCase):
 
     def test_attached_files_are_not_ignored(self):
         bridge = relay.Bridge.__new__(relay.Bridge)
-        bridge.user, bridge.lock = "U", __import__("threading").Lock()
-        bridge.state = {"sessions": {"s": {"thread": "1", "channel": "C"}}}
+        bridge.user, bridge.lock, bridge.projects = "U", __import__("threading").RLock(), {"*"}
+        bridge.state = {"channels": {"h-p": "C"}, "sessions": {"s": {"thread": "1", "channel": "C"}}}
         agent = {"agent": "codex", "agent_status": "idle", "agent_session": {"value": "s"}, "pane_id": "p"}
         sent = []
         with patch.object(relay, "agents", return_value=[agent]), patch.object(relay, "herdr", lambda *a: sent.append(a)), \
-                patch.object(bridge, "download", return_value=[Path("/tmp/a.jpg")], create=True), patch.object(bridge, "post", create=True):
+                patch.object(bridge, "download", return_value=[Path("/tmp/a.jpg")], create=True), patch.object(bridge, "post", create=True), \
+                patch.object(bridge, "remember", create=True):
             bridge.handle({"type": "message", "subtype": "file_share", "user": "U", "channel": "C",
                            "thread_ts": "1", "text": "Scans", "files": [{}]})
         self.assertEqual(sent[0][-1], "Scans [Attached files: /tmp/a.jpg]")
+
+
+class FlatChannelTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.posts, self.sent, self.running = [], [], []
+        for target, replacement in (
+            ("agents", lambda: self.running),
+            ("herdr", lambda *a: self.sent.append(a)),
+            ("latest_output", lambda agent: ("Reply " + agent["pane_id"], "t")),
+            ("pending_question", lambda agent: ([], "")),
+        ):
+            patcher = patch.object(relay, target, replacement)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        web = type("Web", (), {})()
+        web.chat_postMessage = lambda **m: self.posts.append(m) or {"ts": str(len(self.posts))}
+        web.conversations_create = lambda **m: {"channel": {"id": "C"}}
+        web.conversations_invite = lambda **m: None
+        web.emoji_list = lambda: {"emoji": {}}
+        with patch.object(relay, "DATA", Path(temp.name)):
+            self.bridge = relay.Bridge(web, "U", {"*"})
+
+    def agent(self, pane):
+        return {"agent": "codex", "agent_status": "idle", "agent_session": {"value": pane}, "pane_id": pane,
+                "cwd": "/work/app", "terminal_title_stripped": "Title " + pane}
+
+    def say(self, text, thread=None):
+        event = {"type": "message", "user": "U", "channel": "C", "text": text, "ts": "99"}
+        self.bridge.handle({**event, "thread_ts": thread} if thread else event)
+
+    def test_one_session_needs_no_thread(self):
+        self.running = [self.agent("a")]
+        self.bridge.sync()
+        self.assertEqual([p["username"] for p in self.posts], ["Codex", "Codex"])
+        self.assertFalse(any("thread_ts" in p for p in self.posts))
+        self.say("go on")
+        self.assertEqual(self.sent[-1], ("agent", "prompt", "a", "go on"))
+
+    def test_two_sessions_need_a_thread(self):
+        self.running = [self.agent("a"), self.agent("b")]
+        self.bridge.sync()
+        self.assertIn("Codex · Title b", [p["username"] for p in self.posts])
+        self.say("which one")
+        self.assertEqual(self.sent, [])
+        self.assertIn("More than one session", self.posts[-1]["markdown_text"])
+        first_from_b = next(str(n) for n, p in enumerate(self.posts, 1) if p.get("username", "").endswith("b"))
+        self.say("you", thread=first_from_b)
+        self.assertEqual(self.sent[-1], ("agent", "prompt", "b", "you"))
+
+    def test_ended_session_is_not_replaced(self):
+        self.running = [self.agent("a")]
+        self.bridge.sync()
+        self.running = [self.agent("b")]
+        self.say("still there?", thread="1")
+        self.assertEqual(self.sent, [])
 
 
 class CliTests(unittest.TestCase):

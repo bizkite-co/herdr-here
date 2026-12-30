@@ -13,8 +13,9 @@ combination:
 - It relays every agent already running in Herdr, with no hooks or relaunch.
 - Claude Code, Codex, Grok and Antigravity replies come from the agent's own log,
   so headings, lists and tables survive. Other agents show the terminal screen.
-- One private channel per project and one thread per session, signed with the
-  agent's name and icon.
+- One private channel per project that reads like a chat, with each message
+  signed with the agent's name and icon. Threads are only needed when a project
+  has two sessions.
 - Claude Code's multi-question dialog can be answered in one reply.
 - Files attached in Slack are saved locally and their paths sent to the agent.
 
@@ -58,6 +59,20 @@ Our command has that name; the package is `herdr-here`.
 Vendors also offer their own agents inside Slack (Claude, Devin, Copilot, Cursor
 and others). Those generally start new tasks and do not continue a terminal
 session. This comes from roundup articles, not vendor documentation.
+
+## How sessions get connected
+
+| Project | What a session needs, as stated |
+|---|---|
+| `herdr-slack` | to be running in Herdr, however it was started |
+| egemenyildiz/herdr-slack, natori-hrj/herdr-hail | to be running in Herdr |
+| lsisoft/herdr-telegram-slack-bridge | a Herdr plugin; its direct Claude and Codex path needs a notify hook |
+| nexuslrf/ccslack | a tmux window it starts, or a past Claude session it resumes |
+| qianheng-aws/claude-slack-bridge | a command typed inside the session, which must be in tmux |
+| flyingImer/claude-channel-mux | to be started by its own daemon |
+| Claude Code Remote Control | `/remote-control` in the session |
+| Happy | to be started as `happy claude` or `happy codex` |
+| Herdr's phone app | to be running in Herdr |
 
 ## When something else is the better choice
 

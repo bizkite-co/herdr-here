@@ -1,4 +1,8 @@
-"""Relay agents to Slack: one channel per project, one thread per session."""
+"""Relay agents to Slack: one channel per project, with every session posting in it.
+
+A message typed in the channel goes to the only session running there. With more
+than one, a reply in a message's thread goes to the session that posted it.
+"""
 
 from __future__ import annotations
 
@@ -21,6 +25,7 @@ DATA = Path.home() / ".local/share/herdr-slack"
 
 log = logging.getLogger(__name__)
 CHUNK = 11000  # Slack caps a markdown block at 12000 characters.
+REMEMBERED = 5000  # messages whose session is kept, for replies in their threads
 
 
 # How each agent signs its messages: display name, and the icon to use unless the
@@ -42,6 +47,15 @@ def session_key(agent: dict) -> str:
 
 def channel_name(project: str) -> str:
     return ("h-" + re.sub(r"[^a-z0-9_-]+", "-", project.lower()).strip("-"))[:80]
+
+
+def project_of(agent: dict) -> str:
+    return Path(project_dir(agent)).name
+
+
+def signature(agent: dict) -> str:
+    """What tells this session from another of the same agent in one channel."""
+    return agent.get("terminal_title_stripped") or agent["pane_id"]
 
 
 def latest_output(agent: dict) -> tuple[str, str]:
@@ -83,7 +97,7 @@ def plain(text: str) -> str:
 class Bridge:
     def __init__(self, web, user: str, projects: set[str]):
         self.web, self.user, self.projects = web, user, projects
-        self.lock = threading.Lock()
+        self.lock = threading.RLock()
         try:
             self.emoji = set(web.emoji_list()["emoji"])
         except Exception:  # no emoji:read yet
@@ -111,61 +125,78 @@ class Bridge:
             self.save()
         return channel
 
-    def post(self, channel: str, text: str, thread: str | None = None, agent: str = "") -> str:
-        first = None
+    def remember(self, channel: str, ts: str, key: str) -> None:
+        """Note which session a message belongs to, so a reply to it finds that session."""
+        with self.lock:
+            messages = self.state.setdefault("messages", {})
+            messages[f"{channel}:{ts}"] = key
+            for old in list(messages)[:-REMEMBERED]:
+                del messages[old]
+            self.save()
+
+    def post(
+        self, channel: str, text: str, thread: str | None = None, agent: str = "", key: str = "", title: str = ""
+    ) -> None:
         name, icon = AGENTS.get(agent, (agent, ":white_circle:"))
         if f"agent-{agent}" in self.emoji:
             icon = f":agent-{agent}:"
+        if title:
+            name = f"{name} · {title}"[:80]
         identity = {"username": name, "icon_emoji": icon} if agent else {}
         for start in range(0, len(text) or 1, CHUNK):
             part = text[start : start + CHUNK] or "(no output)"
-            message = {"channel": channel, "thread_ts": thread or first, "markdown_text": part}
+            message = {"channel": channel, "markdown_text": part}
+            if thread:
+                message["thread_ts"] = thread
             try:
                 sent = self.web.chat_postMessage(**message, **identity)
             except Exception as error:
                 if "missing_scope" not in str(error):
                     raise
                 sent = self.web.chat_postMessage(**message)  # no chat:write.customize yet
-            first = first or sent["ts"]
-        return first
+            if key:
+                self.remember(channel, sent["ts"], key)
 
     def sync(self) -> None:
-        for agent in agents():
-            project = Path(project_dir(agent)).name
+        running = [(agent, project_of(agent)) for agent in agents()]
+        sessions: dict[str, int] = {}
+        for _, project in running:
+            sessions[channel_name(project)] = sessions.get(channel_name(project), 0) + 1
+        for agent, project in running:
             if "*" not in self.projects and project not in self.projects:
                 continue
             if agent["agent_status"] not in ("idle", "done", "blocked"):
                 continue
             try:  # one failing session must not hide the others
                 with self.lock:
-                    self.sync_agent(agent, project)
+                    self.sync_agent(agent, project, shared=sessions[channel_name(project)] > 1)
             except Exception as error:
                 log.warning("sync failed for %s: %s", project, error)
 
-    def sync_agent(self, agent: dict, project: str) -> None:
+    def sync_agent(self, agent: dict, project: str, shared: bool = False) -> None:
         key = session_key(agent)
         record = self.state["sessions"].get(key)
         blocked = agent["agent_status"] == "blocked"
         mark = f"{blocked}:{agent.get('state_change_seq')}"
         channel = self.channel(project)
         if record and record["channel"] != channel:
-            record = None  # filed under another folder before: start a thread in the right one
+            record = None  # filed under another folder before: announce it in the right one
         if record and record.get("mark") == mark:
             record["pane"] = agent["pane_id"]
             return
         output, turn = latest_output(agent)
         digest = hashlib.sha256(f"{turn}\0{output}".encode()).hexdigest()
+        who = {"agent": agent["agent"], "key": key, "title": signature(agent) if shared else ""}
         if not record:
-            title = agent.get("terminal_title_stripped") or project
-            thread = self.post(channel, f"**{agent['agent']}** · {title}", agent=agent["agent"])
-            record = {"channel": channel, "thread": thread, "digest": ""}
+            self.post(channel, f"**New session** · {signature(agent)}", **who)
+            record = {"channel": channel, "digest": ""}
             self.state["sessions"][key] = record
             self.save()
         if digest != record["digest"]:
             note = "**Waiting for you.** Reply with `!keys …`\n\n" if blocked else ""
             if pending_question(agent)[0]:
                 note = "**Waiting for you.**\n\n"
-            self.post(channel, note + output, record["thread"], agent["agent"])
+            self.post(channel, note + output, **who)
         elif record.get("tries", 0) < 3:
             # herdr can report a finished turn before the transcript is written: look again.
             record["tries"] = record.get("tries", 0) + 1
@@ -193,50 +224,73 @@ class Bridge:
             saved.append(path)
         return saved
 
+    def session_for(self, channel: str, thread: str | None) -> tuple[dict | None, str]:
+        """The running agent a message is meant for, or why there is none."""
+        running = agents()
+        if thread:
+            with self.lock:
+                key = self.state.get("messages", {}).get(f"{channel}:{thread}") or next(
+                    (  # threads started by earlier versions
+                        key
+                        for key, record in self.state["sessions"].items()
+                        if record.get("thread") == thread and record["channel"] == channel
+                    ),
+                    None,
+                )
+            if not key:
+                return None, "I don't know which session that thread belongs to. Reply to a newer message."
+            agent = next((a for a in running if session_key(a) == key), None)
+            return agent, "" if agent else "That session is no longer running."
+        here = [a for a in running if self.state["channels"].get(channel_name(project_of(a))) == channel]
+        here = [a for a in here if "*" in self.projects or project_of(a) in self.projects]
+        if len(here) == 1:
+            return here[0], ""
+        if not here:
+            return None, "No session is running for this project."
+        names = "\n".join(f"- {AGENTS.get(a['agent'], (a['agent'],))[0]} · {signature(a)}" for a in here)
+        return None, f"More than one session is running here:\n{names}\n\nReply in a thread on a message from the one you mean."
+
     def handle(self, event: dict) -> None:
-        if event.get("type") != "message" or event.get("subtype") not in (None, "file_share") or event.get("user") != self.user:
+        if event.get("type") != "message" or event.get("user") != self.user:
             return
-        with self.lock:
-            match = next(
-                (
-                    (key, record)
-                    for key, record in self.state["sessions"].items()
-                    if record["thread"] == event.get("thread_ts") and record["channel"] == event["channel"]
-                ),
-                None,
-            )
-        if not match:
+        if event.get("subtype") not in (None, "file_share", "thread_broadcast"):
             return
-        key, record = match
-        channel, thread = record["channel"], record["thread"]
+        channel, thread = event["channel"], event.get("thread_ts")
+        if channel not in self.state["channels"].values():
+            return
         try:
             # Never type into a pane that now holds a different session.
-            agent = next((a for a in agents() if session_key(a) == key), None)
+            agent, problem = self.session_for(channel, thread)
             if not agent:
-                self.post(channel, "That session is no longer running.", thread)
+                self.post(channel, problem, thread)
                 return
+            key = session_key(agent)
+            self.remember(channel, event.get("ts", ""), key)  # so a thread on your own message works
             pane, text = agent["pane_id"], plain(event.get("text", "")).strip()
+
+            def reply(message: str) -> None:
+                self.post(channel, message, thread, key=key)
+
             if event.get("files"):
                 if pending_question(agent)[0]:
-                    self.post(channel, "Answer the open question first, then send the files again.", thread)
+                    reply("Answer the open question first, then send the files again.")
                     return
                 saved = " ".join(str(path) for path in self.download(event))
                 herdr("agent", "prompt", pane, f"{text or 'See the attached files.'} [Attached files: {saved}]")
-                self.post(channel, f"Sent {len(event['files'])} file(s) to the agent.", thread)
-                return
-            if text == "!screen":
-                self.post(channel, f"```\n{screen(pane)[-CHUNK + 100:]}\n```", thread)
+                reply(f"Sent {len(event['files'])} file(s) to the agent.")
+            elif text == "!screen":
+                reply(f"```\n{screen(pane)[-CHUNK + 100:]}\n```")
             elif text.startswith("!keys "):
                 herdr("agent", "send-keys", pane, *text.split()[1:])
                 time.sleep(2)
-                self.post(channel, f"```\n{screen(pane, 30)}\n```", thread)
+                reply(f"```\n{screen(pane, 30)}\n```")
             elif text and (questions := pending_question(agent)[0]):
                 answers = parse_answers(text, questions)
                 if answers is None:
-                    self.post(channel, "I could not read that.\n\n" + format_questions(questions), thread)
+                    reply("I could not read that.\n\n" + format_questions(questions))
                 else:
                     answer(pane, questions, answers)
-                    self.post(channel, "Answers sent.", thread)
+                    reply("Answers sent.")
             elif text:
                 herdr("agent", "prompt", pane, f" {text}" if text.startswith("-") else text)
         except Exception as error:  # report it where the user is looking
