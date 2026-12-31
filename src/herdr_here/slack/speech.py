@@ -61,7 +61,13 @@ def voice_mix(spec: str) -> list[tuple[str, float]]:
 def edge(voice: str, text: str, path: str) -> None:
     import edge_tts
 
-    asyncio.run(asyncio.wait_for(edge_tts.Communicate(text, voice).save(path), 60))
+    for last in (False, True):  # the service drops the odd request
+        try:
+            asyncio.run(asyncio.wait_for(edge_tts.Communicate(text, voice).save(path), 30))
+            return
+        except Exception:
+            if last:
+                raise
 
 
 def kokoro_voice(spec: str):
