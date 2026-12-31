@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from herdr_here.slack import herdr as herdr_cli
 from herdr_here.slack import cli, images, questions, relay, speech, transcripts
 
 QUESTIONS = [
@@ -92,6 +93,17 @@ class ProjectTests(unittest.TestCase):
         self.assertEqual(sent[0][-1], "Scans [Attached files: /tmp/a.jpg]")
 
 
+class ScreenTests(unittest.TestCase):
+    def test_blocked_agent_is_read_from_the_visible_screen(self):
+        def fake(*args):
+            if args[-1] != "visible":
+                raise RuntimeError('{"error":{"code":"agent_not_idle"}}')
+            return "Do you want to proceed?\n"
+
+        with patch.object(herdr_cli, "herdr", fake):
+            self.assertEqual(herdr_cli.screen("p"), "Do you want to proceed?")
+
+
 class FlatChannelTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -129,6 +141,11 @@ class FlatChannelTests(unittest.TestCase):
         self.assertFalse(any("thread_ts" in p for p in self.posts))
         self.say("go on")
         self.assertEqual(self.sent[-1], ("agent", "prompt", "a", "go on"))
+
+    def test_waiting_agent_mentions_you(self):
+        self.running = [{**self.agent("a"), "agent_status": "blocked"}]
+        self.bridge.sync()
+        self.assertEqual(self.posts[-1]["text"], "<@U> app is waiting for you.")
 
     def test_two_sessions_need_a_thread(self):
         self.running = [self.agent("a"), self.agent("b")]

@@ -238,6 +238,8 @@ class Bridge:
             if pending_question(agent)[0]:
                 note = "**Waiting for you.**\n\n"
             self.post(channel, note + output, listen=True, **who)
+            if note:  # Slack only pushes a channel message to the phone when it names you
+                self.web.chat_postMessage(channel=channel, text=f"<@{self.user}> {project} is waiting for you.")
             if turn:  # an agent's own words, not a copy of the screen
                 self.show_images(channel, record, output, agent)
         elif record.get("tries", 0) < 3:
