@@ -1,4 +1,7 @@
-"""Turn a reply into speech with Kokoro, on this machine.
+"""Turn a reply into speech: Kokoro on this machine, or a Microsoft Edge voice.
+
+Set `HERDR_SLACK_VOICE=edge:en-US-AndrewNeural` for Edge, which sends the text to
+Microsoft. Kokoro is the default, and takes over if the Edge service fails.
 
 Run as `python -m herdr_here.slack.speech TEXT_FILE OUT_PREFIX`. It prints each MP3
 as it is finished. It is a separate process so the model's memory is freed afterwards.
@@ -6,6 +9,7 @@ as it is finished. It is a separate process so the model's memory is freed after
 
 from __future__ import annotations
 
+import asyncio
 import os
 import re
 import sys
@@ -54,8 +58,14 @@ def voice_mix(spec: str) -> list[tuple[str, float]]:
     return [(name, weight / total) for name, weight in mix]
 
 
-def main() -> None:
-    source, prefix = sys.argv[1], sys.argv[2]
+def edge(voice: str, text: str, path: str) -> None:
+    import edge_tts
+
+    asyncio.run(asyncio.wait_for(edge_tts.Communicate(text, voice).save(path), 60))
+
+
+def kokoro_voice(spec: str):
+    """A function that writes one piece of text to an MP3 with Kokoro."""
     try:
         import soundfile
         from kokoro_onnx import Kokoro
@@ -65,12 +75,38 @@ def main() -> None:
     if missing:
         sys.exit(f"Download {', '.join(missing)} from {MODEL_URL} into {VOICES}")
     kokoro = Kokoro(str(VOICES / MODEL_FILES[0]), str(VOICES / MODEL_FILES[1]))
-    mix = voice_mix(os.environ.get("HERDR_SLACK_VOICE") or DEFAULT_VOICE)
-    style = sum(kokoro.get_voice_style(name) * weight for name, weight in mix)
-    for number, part in enumerate(parts(speakable(Path(source).read_text())), 1):
-        audio, rate = kokoro.create(part, voice=style, speed=1.0, lang="en-us")
-        path = f"{prefix}-{number:02d}.mp3"
+    style = sum(kokoro.get_voice_style(name) * weight for name, weight in voice_mix(spec))
+
+    def say(text: str, path: str) -> None:
+        audio, rate = kokoro.create(text, voice=style, speed=1.0, lang="en-us")
         soundfile.write(path, audio, rate, format="MP3")
+
+    return say
+
+
+def render(text: str, prefix: str, spec: str):
+    """Write one MP3 for each part of the text, yielding each path when it is ready."""
+    online = spec[len("edge:") :] if spec.startswith("edge:") else ""
+    local = None
+    for number, part in enumerate(parts(speakable(text)), 1):
+        path = f"{prefix}-{number:02d}.mp3"
+        if online:
+            try:
+                edge(online, part, path)
+                yield path
+                continue
+            except Exception as error:  # an unofficial service: keep reading without it
+                print(f"Edge voice failed, using Kokoro: {error}", file=sys.stderr)
+                online = ""
+        local = local or kokoro_voice(DEFAULT_VOICE if spec.startswith("edge:") else spec)
+        local(part, path)
+        yield path
+
+
+def main() -> None:
+    source, prefix = sys.argv[1], sys.argv[2]
+    spec = os.environ.get("HERDR_SLACK_VOICE") or DEFAULT_VOICE
+    for path in render(Path(source).read_text(), prefix, spec):
         print(path, flush=True)
 
 

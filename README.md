@@ -126,6 +126,8 @@ uv tool install 'herdr-here[slack,voice]'
 
 Download `kokoro-v1.0.onnx` and `voices-v1.0.bin` from the [model release](https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0) into `~/.local/share/herdr-slack/voices/kokoro/`. To change the voice, set `HERDR_SLACK_VOICE` in the env file to a Kokoro voice name, or a blend such as `am_michael:0.6,am_fenrir:0.4` (the default).
 
+For a Microsoft Edge voice, set `HERDR_SLACK_VOICE=edge:en-US-AndrewNeural`. It is much faster on a machine without a GPU in use, but it **sends the text you listen to to Microsoft**, through [edge-tts](https://github.com/rany2/edge-tts), an unofficial client that could stop working. Kokoro takes over if it fails.
+
 Claude, Codex, Grok and Antigravity replies are read from their logs and keep their formatting. Other agents show the terminal screen. Add custom emoji named `agent-claude`, `agent-codex` and so on to give each agent its own icon.
 
 ### Other ways to do this

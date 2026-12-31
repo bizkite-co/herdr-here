@@ -174,6 +174,18 @@ class SpeechTests(unittest.TestCase):
         for words in ("Done.", "Fixed bridge.py.", "Code omitted.", "the docs"):
             self.assertIn(words, text)
 
+    def test_failed_edge_voice_falls_back_to_the_local_one(self):
+        def down(*args):
+            raise OSError("no service")
+
+        said = []
+        with patch.object(speech, "edge", down), patch.object(
+            speech, "kokoro_voice", lambda spec: lambda text, path: said.append((spec, path))
+        ):
+            paths = list(speech.render("Hello.", "out", "edge:en-US-AndrewNeural"))
+        self.assertEqual(said, [(speech.DEFAULT_VOICE, "out-01.mp3")])
+        self.assertEqual(paths, ["out-01.mp3"])
+
     def test_long_text_is_split_without_losing_words(self):
         text = "One two three. " * 100 + "x" * 50
         pieces = speech.parts(text, 100)
