@@ -24,7 +24,7 @@ from pathlib import Path
 from .herdr import agents, herdr, screen
 from .images import image_paths
 from .questions import answer, format_questions, parse_answers, pending_question
-from .reader import buttons
+from . import reader
 from .transcripts import agy_reply, claude_reply, codex_match, grok_reply, project_dir
 
 DATA = Path.home() / ".local/share/herdr-slack"
@@ -111,9 +111,7 @@ class Bridge:
         self.web, self.user, self.projects = web, user, projects
         self.lock = threading.RLock()
         self.to_read: queue.Queue = queue.Queue()
-        self.reader = os.environ.get("HERDR_SLACK_READER", "")  # address of the read-aloud page
-        # projects whose replies get audio without being asked
-        self.audio = {p.strip() for p in os.environ.get("HERDR_SLACK_AUDIO", "").split(",") if p.strip()}
+        self.reader = os.environ.get("HERDR_SLACK_SERVE", "")  # address of the read-aloud page
         try:
             self.emoji = set(web.emoji_list()["emoji"])
         except Exception:  # no emoji:read yet
@@ -164,20 +162,19 @@ class Bridge:
     def post(
         self, channel: str, text: str, thread: str | None = None, agent: str = "", key: str = "", title: str = "",
         listen: bool = False,
-    ) -> list[str]:
+    ) -> None:
         name, icon = AGENTS.get(agent, (agent, ":white_circle:"))
         if f"agent-{agent}" in self.emoji:
             icon = f":agent-{agent}:"
         if title:
             name = f"{name} · {title}"[:80]
         identity = {"username": name, "icon_emoji": icon} if agent else {}
-        posted = []
         for start in range(0, len(text) or 1, CHUNK):
             part = text[start : start + CHUNK] or "(no output)"
             message = {"channel": channel, "markdown_text": part}
             if listen:  # a button needs blocks; `text` is what notifications and read-aloud use
-                action = buttons(self.reader, part) if self.reader else LISTEN
-                blocks = [{"type": "markdown", "text": part}] + ([action] if action else [])
+                action = reader.button(self.reader, reader.save(part)) if self.reader else LISTEN
+                blocks = [{"type": "markdown", "text": part}, action]
                 message = {"channel": channel, "text": part, "blocks": blocks}
             if thread:
                 message["thread_ts"] = thread
@@ -191,8 +188,6 @@ class Bridge:
                 self.remember(channel, sent["ts"], key)
             if listen:
                 self.keep(sent["ts"], part)
-            posted.append(sent["ts"])
-        return posted
 
     def show_images(self, channel: str, record: dict, output: str, agent: dict) -> None:
         """Upload the images a reply names, each once."""
@@ -247,10 +242,7 @@ class Bridge:
             note = "**Waiting for you.** Reply with `!keys …`\n\n" if blocked else ""
             if pending_question(agent)[0]:
                 note = "**Waiting for you.**\n\n"
-            sent = self.post(channel, note + output, listen=True, **who)
-            if turn and not note and (project in self.audio or "*" in self.audio):
-                for ts in sent:
-                    self.to_read.put({"channel": channel, "ts": ts})
+            self.post(channel, note + output, listen=True, **who)
             if note:  # Slack only pushes a channel message to the phone when it names you
                 self.web.chat_postMessage(channel=channel, text=f"<@{self.user}> {project} is waiting for you.")
             if turn:  # an agent's own words, not a copy of the screen

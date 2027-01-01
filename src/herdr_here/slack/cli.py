@@ -11,6 +11,7 @@ import threading
 import time
 from pathlib import Path
 
+from . import reader
 from .relay import DATA, Bridge
 
 SHARE = Path(__file__).resolve().parent.parent / "share" / "slack"
@@ -55,6 +56,8 @@ def run() -> None:
     socket = SocketModeClient(app_token=os.environ["SLACK_APP_TOKEN"], web_client=web)
     seen: set[str] = set()
     threading.Thread(target=bridge.read_aloud, daemon=True).start()
+    if os.environ.get("HERDR_SLACK_SERVE"):
+        threading.Thread(target=reader.serve, args=(os.environ["HERDR_SLACK_SERVE"],), daemon=True).start()
 
     def listen(client, request):
         client.send_socket_mode_response(SocketModeResponse(envelope_id=request.envelope_id))

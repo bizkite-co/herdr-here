@@ -1,10 +1,11 @@
-import zlib
-import uuid
-import base64
+import urllib.request
+import urllib.error
+import threading
 import json
 import sys
 import tempfile
 import unittest
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
@@ -151,17 +152,6 @@ class FlatChannelTests(unittest.TestCase):
         self.bridge.sync()
         self.assertEqual(self.posts[-1]["text"], "<@U> app is waiting for you.")
 
-    def test_audio_is_queued_only_for_chosen_projects(self):
-        self.bridge.audio = {"other"}
-        self.running = [self.agent("a")]
-        self.bridge.sync()
-        self.assertTrue(self.bridge.to_read.empty())
-        self.bridge.audio = {"app"}
-        self.running = [self.agent("b")]
-        with patch.object(self.bridge, "keep"):
-            self.bridge.sync()
-        self.assertFalse(self.bridge.to_read.empty())
-
     def test_two_sessions_need_a_thread(self):
         self.running = [self.agent("a"), self.agent("b")]
         self.bridge.sync()
@@ -245,22 +235,26 @@ class ImageTests(unittest.TestCase):
 
 
 class ReaderTests(unittest.TestCase):
-    PAGE = "https://example.com/read/"
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        patcher = patch.object(reader, "PAGES", Path(temp.name))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        server = ThreadingHTTPServer(("127.0.0.1", 0), reader.Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.base = "http://127.0.0.1:%d" % server.server_port
 
-    def unpack(self, url):
-        packed = url.split("#z=")[1]
-        return zlib.decompress(base64.urlsafe_b64decode(packed + "=" * (-len(packed) % 4)), -15).decode()
+    def test_a_reply_has_its_own_page(self):
+        url = reader.button(self.base[7:], reader.save("Use <b> tags & stop."))["elements"][0]["url"]
+        body = urllib.request.urlopen(url).read().decode()
+        self.assertIn("Use &lt;b&gt; tags &amp; stop.", body)
 
-    def test_long_reply_is_split_across_links_without_losing_words(self):
-        text = " ".join(f"Sentence {n} has {uuid.UUID(int=n * 7919**5)}." for n in range(300))
-        found = reader.links(self.PAGE, text)
-        self.assertGreater(len(found), 1)
-        self.assertTrue(all(len(url) <= reader.LIMIT for url in found))
-        self.assertEqual(" ".join(map(self.unpack, found)).split(), speech.speakable(text).split())
-
-    def test_button_says_how_many(self):
-        block = reader.buttons(self.PAGE, "Hello.")
-        self.assertEqual([e["text"]["text"] for e in block["elements"]], ["▶ Read"])
+    def test_unknown_page_is_not_found(self):
+        with self.assertRaises(urllib.error.HTTPError):
+            urllib.request.urlopen(self.base + "/r/" + "x" * 22)
 
 
 class CliTests(unittest.TestCase):

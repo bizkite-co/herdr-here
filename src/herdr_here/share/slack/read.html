@@ -4,84 +4,66 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
 <title>Read aloud</title>
 <style>
 body{font:18px/1.5 system-ui,sans-serif;margin:20px}
-button,select{display:block;width:100%;font-size:22px;padding:18px;margin:12px 0}
+button,select,audio{display:block;width:100%;font-size:22px;margin:12px 0}
+button,select{padding:18px}
 #text{white-space:pre-wrap}
-small{color:#666;display:block;margin-top:24px}
 </style>
 </head>
 <body>
-<button id="play">&#9654; Play</button>
-<button id="stop">Stop</button>
+<button id="cloud" {{CLOUD_HIDDEN}}>&#9654; {{VOICE}}</button>
+<audio id="audio" controls preload="none" hidden></audio>
+<button id="play">&#9654; Phone voice</button>
 <select id="voice" hidden></select>
+<button id="stop">Stop</button>
 <p id="status"></p>
-<p id="text"></p>
-<small>This page reads the text carried in its own link, using your device's voice. The text is not sent anywhere by this page.</small>
+<p id="text">{{TEXT}}</p>
 <script>
 const $ = id => document.getElementById(id);
-const synth = window.speechSynthesis;
+const synth = window.speechSynthesis, audio = $("audio");
 const note = message => { $("status").textContent = message; };
-let text = "", voices = [];
+const text = $("text").textContent;
+let voices = [];
 
-async function unpack() {
-  const value = new URLSearchParams(location.hash.slice(1)).get("z");
-  if (!value) return "";
-  const bytes = Uint8Array.from(atob(value.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
-  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
-  return new Response(stream).text();
-}
-
-function saved(value) {
-  try { if (value !== undefined) localStorage.voice = value; return localStorage.voice; } catch (e) { return ""; }
-}
+function stop() { audio.pause(); if (synth) synth.cancel(); }
 
 function fill() {
   voices = synth.getVoices().filter(v => /^en/i.test(v.lang));
   if (!voices.length) return;
   $("voice").replaceChildren(...voices.map(v => new Option(v.name + " (" + v.lang + ")", v.voiceURI)));
-  if (voices.some(v => v.voiceURI === saved())) $("voice").value = saved();
   $("voice").hidden = false;
 }
 
-function play() {
+$("cloud").onclick = () => {
+  stop();
+  note("Loading...");
+  audio.hidden = false;
+  audio.src = location.pathname + "/audio";
+  audio.play().catch(() => {});
+};
+audio.onplaying = () => note("");
+audio.onerror = () => note("That voice did not answer. Tap again, or use the phone voice.");
+
+$("play").onclick = () => {
   if (!synth) { note("This browser has no voice. Open the page in Chrome."); return; }
-  if (!text) { note("There is no text in this link."); return; }
-  synth.cancel();
+  stop();
   const voice = voices.find(v => v.voiceURI === $("voice").value);
   // Android cuts off a long utterance, so no piece is longer than about 200 characters.
-  const pieces = (text.match(/[^.?!\n]+[.?!]*/g) || [text]).flatMap(s => s.match(/.{1,200}(\s|$)|.{1,200}/g) || []);
-  const started = performance.now();
-  pieces.map(s => s.trim()).filter(Boolean).forEach((piece, i) => {
-    const say = new SpeechSynthesisUtterance(piece);
-    say.lang = "en-US";
-    if (voice) { say.voice = voice; say.lang = voice.lang; }
-    if (!i) say.onstart = () => note("Sound after " + ((performance.now() - started) / 1000).toFixed(1) + " s" +
-      (voices.length ? "" : ". This browser lists no voices, so the phone's default is used."));
-    say.onerror = e => { if (e.error === "not-allowed") note("Tap Play to start."); };
-    synth.speak(say);
-  });
-}
-
-$("play").onclick = play;
-$("stop").onclick = () => synth && synth.cancel();
-$("voice").onchange = () => { saved($("voice").value); play(); };
+  (text.match(/[^.?!\n]+[.?!]*/g) || [text])
+    .flatMap(s => s.match(/.{1,200}(\s|$)|.{1,200}/g) || [])
+    .map(s => s.trim()).filter(Boolean)
+    .forEach(piece => {
+      const say = new SpeechSynthesisUtterance(piece);
+      say.lang = "en-US";
+      if (voice) { say.voice = voice; say.lang = voice.lang; }
+      synth.speak(say);
+    });
+};
+$("stop").onclick = stop;
 window.addEventListener("pagehide", () => synth && synth.cancel());
-
-async function load() {
-  if (synth) synth.cancel();
-  try { text = await unpack(); } catch (e) { text = ""; note("Could not read the text in this link."); return; }
-  $("text").textContent = text;
-  if (!text) { note("There is no text in this link."); return; }
-  if (synth) { synth.onvoiceschanged = fill; fill(); }
-  note("Starting. If you hear nothing, tap Play.");
-  setTimeout(() => { if (synth) fill(); play(); }, 600);
-}
-window.addEventListener("hashchange", load);
-load();
+if (synth) { synth.onvoiceschanged = fill; fill(); }
 </script>
 </body>
 </html>
