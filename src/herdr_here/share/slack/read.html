@@ -7,27 +7,24 @@
 <title>Read aloud</title>
 <style>
 body{font:18px/1.5 system-ui,sans-serif;margin:20px}
-button,select,audio{display:block;width:100%;font-size:22px;margin:12px 0}
-button,select{padding:18px}
+button,select{display:block;width:100%;font-size:22px;margin:12px 0;padding:18px}
 #text{white-space:pre-wrap}
 </style>
 </head>
 <body>
-<button id="cloud" {{CLOUD_HIDDEN}}>&#9654; {{VOICE}}</button>
-<audio id="audio" controls preload="none" hidden></audio>
-<button id="play">&#9654; Phone voice</button>
+<button id="play">&#9654; Play</button>
 <select id="voice" hidden></select>
 <button id="stop">Stop</button>
 <p id="status"></p>
-<p id="text">{{TEXT}}</p>
+<article><p id="text">{{TEXT}}</p></article>
 <script>
 const $ = id => document.getElementById(id);
-const synth = window.speechSynthesis, audio = $("audio");
+const synth = window.speechSynthesis;
 const note = message => { $("status").textContent = message; };
 const text = $("text").textContent;
 let voices = [];
 
-function stop() { audio.pause(); if (synth) synth.cancel(); }
+function stop() { if (synth) synth.cancel(); }
 
 function fill() {
   voices = synth.getVoices().filter(v => /^en/i.test(v.lang));
@@ -35,16 +32,6 @@ function fill() {
   $("voice").replaceChildren(...voices.map(v => new Option(v.name + " (" + v.lang + ")", v.voiceURI)));
   $("voice").hidden = false;
 }
-
-$("cloud").onclick = () => {
-  stop();
-  note("Loading...");
-  audio.hidden = false;
-  audio.src = location.pathname + "/audio";
-  audio.play().catch(() => {});
-};
-audio.onplaying = () => note("");
-audio.onerror = () => note("That voice did not answer. Tap again, or use the phone voice.");
 
 $("play").onclick = () => {
   if (!synth) { note("This browser has no voice. Open the page in Chrome."); return; }
