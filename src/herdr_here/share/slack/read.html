@@ -30,13 +30,23 @@ function fill() {
   voices = synth.getVoices().filter(v => /^en/i.test(v.lang));
   if (!voices.length) return;
   $("voice").replaceChildren(...voices.map(v => new Option(v.name + " (" + v.lang + ")", v.voiceURI)));
+  // Edge names its best voices "... Natural - English (United States)".
+  const natural = voices.filter(v => /Natural.*English.*United States/.test(v.name));
+  const best = voices.find(v => v.voiceURI === saved()) || natural.find(v => /Andrew/.test(v.name)) || natural[0];
+  if (best) $("voice").value = best.voiceURI;
   $("voice").hidden = false;
+}
+
+function saved(value) {
+  try { if (value !== undefined) localStorage.voice = value; return localStorage.voice; } catch (e) { return ""; }
 }
 
 $("play").onclick = () => {
   if (!synth) { note("This browser has no voice. Open the page in Chrome."); return; }
   stop();
+  if (!voices.length) fill();  // some browsers list voices late, without saying so
   const voice = voices.find(v => v.voiceURI === $("voice").value);
+  note(voice ? "Voice: " + voice.name : "This browser lists no voices, so the phone's default is used.");
   // Android cuts off a long utterance, so no piece is longer than about 200 characters.
   (text.match(/[^.?!\n]+[.?!]*/g) || [text])
     .flatMap(s => s.match(/.{1,200}(\s|$)|.{1,200}/g) || [])
@@ -49,6 +59,7 @@ $("play").onclick = () => {
     });
 };
 $("stop").onclick = stop;
+$("voice").onchange = () => { saved($("voice").value); $("play").onclick(); };
 window.addEventListener("pagehide", () => synth && synth.cancel());
 if (synth) { synth.onvoiceschanged = fill; fill(); }
 </script>
