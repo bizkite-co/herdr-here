@@ -30,11 +30,13 @@ const note = message => { $("status").textContent = message; };
 const text = $("text").textContent;
 let voices = [];
 
-function stop() { if (synth) synth.cancel(); }
+let run = 0;
+function stop() { run++; if (synth) synth.cancel(); }
 
 function fill() {
   voices = synth.getVoices().filter(v => /^en/i.test(v.lang));
   if (!voices.length) return;
+  if ($("voice").options.length === voices.length) return;
   $("voice").replaceChildren(...voices.map(v => new Option(v.name + " (" + v.lang + ")", v.voiceURI)));
   // Edge names its best voices "... Natural - English (United States)".
   const natural = voices.filter(v => /Natural.*English.*United States/.test(v.name));
@@ -50,22 +52,26 @@ function saved(value) {
 $("play").onclick = () => {
   if (!synth) { note("This browser has no voice. Open the page in Chrome."); return; }
   stop();
-  if (!voices.length) fill();  // some browsers list voices late, without saying so
-  const voice = voices.find(v => v.voiceURI === $("voice").value);
-  // Report what the browser gives at the moment of the tap, to tell why a list is missing.
-  note((voice ? "Voice: " + voice.name : "Using the phone's default voice.") +
-    "\nBrowser lists " + synth.getVoices().length + " voices, " + voices.length + " English. " +
-    (window.isSecureContext ? "Secure page." : "Not a secure (https) page."));
   // Android cuts off a long utterance, so no piece is longer than about 200 characters.
-  (text.match(/[^.?!\n]+[.?!]*/g) || [text])
+  const pieces = (text.match(/[^.?!\n]+[.?!]*/g) || [text])
     .flatMap(s => s.match(/.{1,200}(\s|$)|.{1,200}/g) || [])
-    .map(s => s.trim()).filter(Boolean)
-    .forEach(piece => {
-      const say = new SpeechSynthesisUtterance(piece);
-      say.lang = "en-US";
-      if (voice) { say.voice = voice; say.lang = voice.lang; }
-      synth.speak(say);
-    });
+    .map(s => s.trim()).filter(Boolean);
+  const mine = run;
+  // One piece at a time: some phones only list their voices once something has been
+  // spoken, so the voice is chosen again for every piece.
+  const next = i => {
+    if (mine !== run || i >= pieces.length) return;
+    fill();
+    const voice = voices.find(v => v.voiceURI === $("voice").value);
+    const say = new SpeechSynthesisUtterance(pieces[i]);
+    if (voice) { say.voice = voice; say.lang = voice.lang; }
+    say.onstart = () => note((voice ? "Voice: " + voice.name : "Using the phone's default voice.") +
+      "\nBrowser lists " + synth.getVoices().length + " voices, " + voices.length + " English. " +
+      (window.isSecureContext ? "Secure page." : "Not a secure (https) page."));
+    say.onend = () => next(i + 1);
+    synth.speak(say);
+  };
+  next(0);
 };
 $("stop").onclick = stop;
 $("voice").onchange = () => { saved($("voice").value); $("play").onclick(); };
