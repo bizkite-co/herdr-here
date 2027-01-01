@@ -11,6 +11,7 @@ body{font:18px/1.5 system-ui,sans-serif;margin:20px}
 button,select{font-size:20px;padding:14px}
 button{white-space:nowrap}
 select{flex:1;min-width:0}
+#status{white-space:pre-wrap;color:#666;font-size:15px}
 #text{white-space:pre-wrap}
 </style>
 </head>
@@ -51,7 +52,10 @@ $("play").onclick = () => {
   stop();
   if (!voices.length) fill();  // some browsers list voices late, without saying so
   const voice = voices.find(v => v.voiceURI === $("voice").value);
-  note(voice ? "Voice: " + voice.name : "This browser lists no voices, so the phone's default is used.");
+  // Report what the browser gives at the moment of the tap, to tell why a list is missing.
+  note((voice ? "Voice: " + voice.name : "Using the phone's default voice.") +
+    "\nBrowser lists " + synth.getVoices().length + " voices, " + voices.length + " English. " +
+    (window.isSecureContext ? "Secure page." : "Not a secure (https) page."));
   // Android cuts off a long utterance, so no piece is longer than about 200 characters.
   (text.match(/[^.?!\n]+[.?!]*/g) || [text])
     .flatMap(s => s.match(/.{1,200}(\s|$)|.{1,200}/g) || [])
@@ -66,7 +70,13 @@ $("play").onclick = () => {
 $("stop").onclick = stop;
 $("voice").onchange = () => { saved($("voice").value); $("play").onclick(); };
 window.addEventListener("pagehide", () => synth && synth.cancel());
-if (synth) { synth.onvoiceschanged = fill; fill(); }
+if (synth) {
+  synth.onvoiceschanged = fill;
+  fill();
+  // Some browsers fill the list late without announcing it: look for a few seconds.
+  let tries = 0;
+  const timer = setInterval(() => { if (voices.length || ++tries > 20) clearInterval(timer); else fill(); }, 250);
+}
 </script>
 </body>
 </html>
