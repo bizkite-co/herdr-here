@@ -1,3 +1,6 @@
+import zlib
+import uuid
+import base64
 import json
 import sys
 import tempfile
@@ -5,6 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from herdr_here.slack import reader
 from herdr_here.slack import herdr as herdr_cli
 from herdr_here.slack import cli, images, questions, relay, speech, transcripts
 
@@ -147,6 +151,17 @@ class FlatChannelTests(unittest.TestCase):
         self.bridge.sync()
         self.assertEqual(self.posts[-1]["text"], "<@U> app is waiting for you.")
 
+    def test_audio_is_queued_only_for_chosen_projects(self):
+        self.bridge.audio = {"other"}
+        self.running = [self.agent("a")]
+        self.bridge.sync()
+        self.assertTrue(self.bridge.to_read.empty())
+        self.bridge.audio = {"app"}
+        self.running = [self.agent("b")]
+        with patch.object(self.bridge, "keep"):
+            self.bridge.sync()
+        self.assertFalse(self.bridge.to_read.empty())
+
     def test_two_sessions_need_a_thread(self):
         self.running = [self.agent("a"), self.agent("b")]
         self.bridge.sync()
@@ -227,6 +242,25 @@ class ImageTests(unittest.TestCase):
             bridge.button({"type": "block_actions", "user": {"id": user}, "channel": {"id": "C"},
                            "message": {"ts": "1"}, "actions": [{"action_id": "listen"}]})
         self.assertEqual(bridge.to_read.qsize(), 1)
+
+
+class ReaderTests(unittest.TestCase):
+    PAGE = "https://example.com/read/"
+
+    def unpack(self, url):
+        packed = url.split("#z=")[1]
+        return zlib.decompress(base64.urlsafe_b64decode(packed + "=" * (-len(packed) % 4)), -15).decode()
+
+    def test_long_reply_is_split_across_links_without_losing_words(self):
+        text = " ".join(f"Sentence {n} has {uuid.UUID(int=n * 7919**5)}." for n in range(300))
+        found = reader.links(self.PAGE, text)
+        self.assertGreater(len(found), 1)
+        self.assertTrue(all(len(url) <= reader.LIMIT for url in found))
+        self.assertEqual(" ".join(map(self.unpack, found)).split(), speech.speakable(text).split())
+
+    def test_button_says_how_many(self):
+        block = reader.buttons(self.PAGE, "Hello.")
+        self.assertEqual([e["text"]["text"] for e in block["elements"]], ["▶ Read"])
 
 
 class CliTests(unittest.TestCase):
