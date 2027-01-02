@@ -12,7 +12,14 @@ button,select{font-size:20px;padding:14px}
 button{white-space:nowrap}
 select{flex:1;min-width:0}
 #status{white-space:pre-wrap;color:#666;font-size:15px}
-#text{white-space:pre-wrap}
+#text{overflow-wrap:break-word}
+.plain{white-space:pre-wrap}
+pre{overflow-x:auto;background:#8882;padding:10px;font-size:15px}
+code{background:#8882}
+pre code{background:none}
+table{display:block;overflow-x:auto;border-collapse:collapse}
+td,th{border:1px solid #8886;padding:4px 8px;text-align:left}
+blockquote{border-left:3px solid #8886;margin-left:0;padding-left:12px}
 </style>
 </head>
 <body>
@@ -22,12 +29,20 @@ select{flex:1;min-width:0}
 <select id="voice" hidden></select>
 </div>
 <p id="status"></p>
-<article><p id="text">{{TEXT}}</p></article>
+<article id="text">{{TEXT}}</article>
 <script>
 const $ = id => document.getElementById(id);
 const synth = window.speechSynthesis;
 const note = message => { $("status").textContent = message; };
-const text = $("text").textContent;
+// What is read: the formatted reply, with code left out and a pause after each block.
+function spoken() {
+  const copy = $("text").cloneNode(true);
+  copy.querySelectorAll("pre").forEach(e => e.replaceWith("Code omitted.\n"));
+  copy.querySelectorAll("td,th").forEach(e => e.append(", "));
+  copy.querySelectorAll("p,li,h1,h2,h3,h4,h5,h6,tr,br").forEach(e => e.after("\n"));
+  return copy.textContent.replace(/https?:\/\/\S+/g, "a link");
+}
+const text = spoken();
 let voices = [];
 
 let run = 0;

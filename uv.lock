@@ -547,6 +547,8 @@ source = { editable = "." }
 
 [package.optional-dependencies]
 slack = [
+    { name = "markdown-it-py", version = "3.0.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.10'" },
+    { name = "markdown-it-py", version = "4.2.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.10'" },
     { name = "slack-sdk" },
 ]
 voice = [
@@ -557,6 +559,8 @@ voice = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "markdown-it-py", version = "3.0.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.10'" },
+    { name = "markdown-it-py", version = "4.2.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.10'" },
     { name = "verkit" },
 ]
 
@@ -564,13 +568,17 @@ dev = [
 requires-dist = [
     { name = "edge-tts", marker = "python_full_version >= '3.10' and extra == 'voice'", specifier = ">=7" },
     { name = "kokoro-onnx", marker = "python_full_version >= '3.10' and extra == 'voice'", specifier = ">=0.4" },
+    { name = "markdown-it-py", marker = "extra == 'slack'", specifier = ">=3" },
     { name = "slack-sdk", marker = "extra == 'slack'", specifier = ">=3.33" },
     { name = "soundfile", marker = "python_full_version >= '3.10' and extra == 'voice'", specifier = ">=0.12" },
 ]
 provides-extras = ["slack", "voice"]
 
 [package.metadata.requires-dev]
-dev = [{ name = "verkit", specifier = ">=0.2.1" }]
+dev = [
+    { name = "markdown-it-py", specifier = ">=3" },
+    { name = "verkit", specifier = ">=0.2.1" },
+]
 
 [[package]]
 name = "idna"

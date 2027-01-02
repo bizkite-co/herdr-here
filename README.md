@@ -128,7 +128,7 @@ Download `kokoro-v1.0.onnx` and `voices-v1.0.bin` from the [model release](https
 
 For a Microsoft Edge voice, set `HERDR_SLACK_VOICE=edge:en-US-AndrewNeural`. It is much faster on a machine without a GPU in use, but it **sends the text you listen to to Microsoft**, through [edge-tts](https://github.com/rany2/edge-tts), an unofficial client that could stop working. Kokoro takes over if it fails.
 
-To listen without waiting for a file, set `HERDR_SLACK_SERVE=address:port` to a private address of this machine, such as its [Tailscale](https://tailscale.com) address. Replies then get a **▶ Read** button in place of Listen. It opens a page served by the bridge that reads the reply with the device's own voice, so no audio file is made. Your phone must be on the same private network. Anyone who can reach the address and has a reply's link can read that reply, so never bind it to a public one.
+To listen without waiting for a file, set `HERDR_SLACK_SERVE=address:port` to a private address of this machine, such as its [Tailscale](https://tailscale.com) address. Replies then get a **▶ Read** button in place of Listen. It opens a page served by the bridge that shows the reply formatted and reads it with the device's own voice, so no audio file is made. Your phone must be on the same private network. Anyone who can reach the address and has a reply's link can read that reply, so never bind it to a public one.
 
 To serve the page over https, bind it to `127.0.0.1:8765`, run `tailscale serve --bg http://127.0.0.1:8765`, and set `HERDR_SLACK_READER_URL` to the `https://…ts.net` address that command prints.
 

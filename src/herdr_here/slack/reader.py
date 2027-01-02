@@ -15,8 +15,6 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from .speech import speakable
-
 log = logging.getLogger(__name__)
 PAGES = Path.home() / ".local/share/herdr-slack/reader"
 TEMPLATE = Path(__file__).resolve().parent.parent / "share/slack/read.html"
@@ -25,10 +23,10 @@ PATH = re.compile(r"^/r/([A-Za-z0-9_-]{16,})$")
 
 
 def save(text: str) -> str:
-    """Keep a reply's spoken text and return the unguessable name of its page."""
+    """Keep a reply's Markdown and return the unguessable name of its page."""
     PAGES.mkdir(parents=True, exist_ok=True, mode=0o700)
     token = secrets.token_urlsafe(16)
-    (PAGES / f"{time.time_ns()}-{token}.txt").write_text(speakable(text))
+    (PAGES / f"{time.time_ns()}-{token}.txt").write_text(text)
     for old in sorted(PAGES.glob("*.txt"))[:-KEPT]:
         old.unlink()
     return token
@@ -53,8 +51,19 @@ def button(address: str, token: str) -> dict:
     }
 
 
+def formatted(text: str) -> str:
+    """The reply as HTML. Raw HTML in it stays text, and images show only their label."""
+    try:
+        from markdown_it import MarkdownIt
+    except ImportError:  # installed without the `slack` extra's renderer
+        return f'<p class="plain">{html.escape(text)}</p>'
+    markdown = MarkdownIt("js-default")  # no raw HTML, no javascript: links, tables on
+    markdown.add_render_rule("image", lambda self, tokens, i, options, env: html.escape(tokens[i].content))
+    return markdown.render(text)
+
+
 def page(text: str) -> str:
-    return TEMPLATE.read_text().replace("{{TEXT}}", html.escape(text))
+    return TEMPLATE.read_text().replace("{{TEXT}}", formatted(text))
 
 
 class Handler(BaseHTTPRequestHandler):

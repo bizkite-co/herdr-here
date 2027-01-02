@@ -278,6 +278,14 @@ class ReaderTests(unittest.TestCase):
         body = urllib.request.urlopen(url).read().decode()
         self.assertIn("Use &lt;b&gt; tags &amp; stop.", body)
 
+    def test_formatting_is_kept_and_raw_html_is_not_run(self):
+        body = reader.formatted("## Title\n\n- **one**\n\n<script>x</script> [bad](javascript:alert(1)) ![shot](/tmp/a.png)")
+        self.assertIn("<h2>Title</h2>", body)
+        self.assertIn("<li><strong>one</strong></li>", body)
+        self.assertNotIn("<script>", body)
+        self.assertNotIn('href="javascript', body)
+        self.assertNotIn("<img", body)
+
     def test_unknown_page_is_not_found(self):
         with self.assertRaises(urllib.error.HTTPError):
             urllib.request.urlopen(self.base + "/r/" + "x" * 22)
