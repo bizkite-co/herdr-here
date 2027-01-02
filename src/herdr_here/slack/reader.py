@@ -46,7 +46,7 @@ def button(address: str, token: str) -> dict:
             {
                 "type": "button",
                 "action_id": "read",
-                "url": f"http://{address}/r/{token}",
+                "url": f"{address.rstrip('/') if '://' in address else 'http://' + address}/r/{token}",
                 "text": {"type": "plain_text", "text": "▶ Read"},
             }
         ],

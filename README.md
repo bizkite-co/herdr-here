@@ -130,6 +130,8 @@ For a Microsoft Edge voice, set `HERDR_SLACK_VOICE=edge:en-US-AndrewNeural`. It 
 
 To listen without waiting for a file, set `HERDR_SLACK_SERVE=address:port` to a private address of this machine, such as its [Tailscale](https://tailscale.com) address. Replies then get a **▶ Read** button in place of Listen. It opens a page served by the bridge that reads the reply with the device's own voice, so no audio file is made. Your phone must be on the same private network. Anyone who can reach the address and has a reply's link can read that reply, so never bind it to a public one.
 
+To serve the page over https, bind it to `127.0.0.1:8765`, run `tailscale serve --bg http://127.0.0.1:8765`, and set `HERDR_SLACK_READER_URL` to the `https://…ts.net` address that command prints.
+
 Claude, Codex, Grok and Antigravity replies are read from their logs and keep their formatting. Other agents show the terminal screen. Add custom emoji named `agent-claude`, `agent-codex` and so on to give each agent its own icon.
 
 ### Other ways to do this

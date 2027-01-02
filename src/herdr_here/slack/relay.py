@@ -111,7 +111,9 @@ class Bridge:
         self.web, self.user, self.projects = web, user, projects
         self.lock = threading.RLock()
         self.to_read: queue.Queue = queue.Queue()
-        self.reader = os.environ.get("HERDR_SLACK_SERVE", "")  # address of the read-aloud page
+        serve = os.environ.get("HERDR_SLACK_SERVE", "")  # where the read-aloud page is served
+        # Where the phone reaches it, if that differs, such as an https proxy in front of it.
+        self.reader = serve and os.environ.get("HERDR_SLACK_READER_URL", serve)
         try:
             self.emoji = set(web.emoji_list()["emoji"])
         except Exception:  # no emoji:read yet

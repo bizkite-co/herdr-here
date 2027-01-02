@@ -115,6 +115,15 @@ class CompactionTests(unittest.TestCase):
                 self.assertEqual(transcripts.claude_reply("s1"), ("Hi.", "a1"))
 
 
+class ReaderAddressTests(unittest.TestCase):
+    def test_button_accepts_a_bare_address_or_an_https_url(self):
+        def url(address):
+            return reader.button(address, "t")["elements"][0]["url"]
+
+        self.assertEqual(url("127.0.0.1:1"), "http://127.0.0.1:1/r/t")
+        self.assertEqual(url("https://host.example/"), "https://host.example/r/t")
+
+
 class ScreenTests(unittest.TestCase):
     def test_blocked_agent_is_read_from_the_visible_screen(self):
         def fake(*args):
