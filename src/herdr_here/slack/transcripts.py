@@ -29,6 +29,13 @@ def project_dir(agent: dict) -> str:
     return agent["cwd"]
 
 
+def _housekeeping(entry: dict, content) -> bool:
+    """A user entry Claude Code wrote itself, such as a compaction summary. Not a prompt."""
+    if entry.get("isCompactSummary") or entry.get("isMeta"):
+        return True
+    return isinstance(content, str) and content.startswith(("<command-name>", "<local-command-"))
+
+
 def claude_reply(session: str) -> tuple[str, str]:
     """Text and last entry id of the last assistant turn in a Claude Code transcript."""
     for path in (Path.home() / ".claude/projects").glob(f"*/{session}.jsonl"):
@@ -47,7 +54,7 @@ def claude_reply(session: str) -> tuple[str, str]:
                 if new:
                     texts += new
                     turn = entry.get("uuid", "")
-            elif entry.get("type") == "user" and (
+            elif entry.get("type") == "user" and not _housekeeping(entry, content) and (
                 isinstance(content, str) or any(b.get("type") == "text" for b in content or [])
             ):
                 texts = []  # a new prompt starts a new turn

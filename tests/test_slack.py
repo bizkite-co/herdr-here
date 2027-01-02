@@ -98,6 +98,23 @@ class ProjectTests(unittest.TestCase):
         self.assertEqual(sent[0][-1], "Scans [Attached files: /tmp/a.jpg]")
 
 
+class CompactionTests(unittest.TestCase):
+    def test_compaction_keeps_the_last_reply(self):
+        entries = [
+            {"type": "user", "message": {"content": "hello"}},
+            {"type": "assistant", "uuid": "a1", "message": {"content": [{"type": "text", "text": "Hi."}]}},
+            {"type": "user", "isCompactSummary": True, "message": {"content": "This session is being continued"}},
+            {"type": "user", "isMeta": True, "message": {"content": "caveat"}},
+            {"type": "user", "message": {"content": "<command-name>/compact</command-name>"}},
+        ]
+        with tempfile.TemporaryDirectory() as home:
+            folder = Path(home) / ".claude/projects/x"
+            folder.mkdir(parents=True)
+            (folder / "s1.jsonl").write_text("\n".join(json.dumps(e) for e in entries))
+            with patch.object(Path, "home", return_value=Path(home)):
+                self.assertEqual(transcripts.claude_reply("s1"), ("Hi.", "a1"))
+
+
 class ScreenTests(unittest.TestCase):
     def test_blocked_agent_is_read_from_the_visible_screen(self):
         def fake(*args):
